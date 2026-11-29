@@ -41,7 +41,7 @@ export function CutPanel({ scene }: { scene: SceneInteractionController }) {
   const commitHeight = () => {
     const z = Number(text);
     if (text.trim() && Number.isFinite(z)) cut.update({ center: [draft.center[0], draft.center[1], z] }, 'Set cut height');
-    else setText(String(draft.center[2]));
+    setText(String(Number(cut.draft!.center[2].toFixed(4))));
   };
   const perform = async (openEdges: CutRequest['openEdges']) => {
     if (cut.busy || cut.revision === null) return;
@@ -63,8 +63,8 @@ export function CutPanel({ scene }: { scene: SceneInteractionController }) {
     <fieldset disabled={cut.busy || repair} className="space-y-3">
       <CutSelect label="Mode" accessibleLabel="Cut mode" value={draft.groove ? 'dovetail' : 'planar'}
         choices={[{ value: 'planar', label: 'Planar' }, { value: 'dovetail', label: 'Dovetail' }]}
-        disabled={cut.busy || repair || !!draft.grouping || !!draft.connectors?.length || draft.asParts}
-        onChange={mode => cut.update({ groove: mode === 'dovetail' ? { ...initialGroove } : undefined }, 'Change cut mode')} />
+        disabled={cut.busy || repair || !!draft.connectors?.length}
+        onChange={mode => cut.update({ asParts: false, grouping: undefined, groove: mode === 'dovetail' ? { ...initialGroove } : undefined }, 'Change cut mode')} />
       {draft.groove && <CutGroovePanel cut={cut}/>}
       <Label className="justify-between">Cut position Z (mm)
         <Input aria-label="Cut position Z" className="w-20 shrink-0 tabular-nums" type="number" step="any"
@@ -72,7 +72,9 @@ export function CutPanel({ scene }: { scene: SceneInteractionController }) {
           onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></Label>
       <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => cut.flip()}>Flip plane</Button>
         <Button size="sm" variant="outline" onClick={() => cut.update(target.initial, 'Reset cut plane')}>Reset plane</Button></div>
-      <Button size="sm" variant="outline" disabled={!!draft.groove || draft.asParts || draft.upper === 'discard' || draft.lower === 'discard'}
+      {!draft.groove && <Button size="sm" variant="outline" onClick={() => cut.update({ ...target.initial, connectors: undefined, grouping: undefined }, 'Reset Cut')}>Reset Cut</Button>}
+      {!draft.groove && cut.section?.loops.length === 0 && <p role="status">No active cut contour.</p>}
+      <Button size="sm" variant="outline" disabled={!cut.bothGroups || !!draft.groove || draft.asParts || draft.upper === 'discard' || draft.lower === 'discard'}
         onClick={() => cut.editConnectors()}>Connectors{draft.connectors?.length ? ' ('+draft.connectors.length+')' : ''}</Button>
       {!!cut.invalidConnectors?.length && <p role="alert" className="text-destructive">Check connector positions and dimensions.</p>}
       {draft.grouping && <p data-testid="cut-piece-count" className="text-muted-foreground">{draft.grouping.toggled.length} reassigned</p>}
@@ -85,7 +87,7 @@ export function CutPanel({ scene }: { scene: SceneInteractionController }) {
           choices={[{ value: 'keep', label: 'Keep orientation' }, { value: 'place', label: 'Place on cut' },
             { value: 'flip', label: 'Flip' }, { value: 'discard', label: 'Discard', disabled: !!draft.connectors?.length }]}
           onChange={value => cut.update({ [side]: value }, side === 'upper' ? 'Change side A action' : 'Change side B action')} />)}
-      <div className="flex gap-2"><Button size="sm" disabled={(!!draft.groove && (!cut.groovePreview || !!cut.groovePreview.error)) || !cut.connectorsReady || cut.revision === null || (draft.upper === 'discard' && draft.lower === 'discard')}
+      <div className="flex gap-2"><Button size="sm" disabled={!cut.bothGroups || (!!draft.groove && (!cut.groovePreview || !!cut.groovePreview.error)) || !cut.connectorsReady || cut.revision === null || (draft.upper === 'discard' && draft.lower === 'discard')}
         onClick={() => void perform('ask')}>Perform cut</Button>
         <Button size="sm" variant="outline" onClick={() => { cut.close(false); scene.closeGizmo(); }}>Cancel</Button></div>
     </fieldset>

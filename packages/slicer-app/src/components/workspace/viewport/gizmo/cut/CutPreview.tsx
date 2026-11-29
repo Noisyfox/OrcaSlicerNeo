@@ -50,6 +50,7 @@ export function CutPreview({ target, pose, revision, volumes, cut }: {
       cut.validateConnectors(request, connectors, reply.result.invalidConnectors);
   }, [cut, connectors, request, reply]);
   const contours = request && reply?.key === key && reply.result.ok ? reply.result : null;
+  useLayoutEffect(() => { if (contours) cut.setSection(pose, pose.grouping, contours); }, [cut, contours, pose.center, pose.rotation, pose.grouping]);
   const section = useMemo(() => contours && sectionLines(contours), [contours]);
   useEffect(() => () => section?.dispose(), [section]);
   const material = useMemo(() => new ShaderMaterial({

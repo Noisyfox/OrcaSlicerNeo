@@ -2,6 +2,7 @@ import { Box3, Matrix3, Matrix4, Quaternion, Ray, Vector3 } from 'three';
 import { checkpoint, CutEditHistory, type CutCheckpoint, type CutEdit } from './CutEditHistory';
 import type { HistoryNavigationDirection } from '@/history/historyNavigation';
 import { create } from 'zustand';
+import type { CutSection } from './cutSectionContains';
 import type { CutConnector, CutGroove, CutRequest } from '@slicer/client';
 import type { GLVolume } from '../../GLVolume';
 import { matrixFromTransform } from '../../transformDeltaMath';
@@ -22,6 +23,7 @@ export interface CutTarget {
   initial: CutPose;
   radius: number;
   solidRadius: number;
+  boundsAt(rotation: CutPose['rotation']): Box3;
 }
 
 export function cutTarget(selected: readonly GLVolume[], all: readonly GLVolume[], solidIds?: ReadonlySet<number>): CutTarget | null {
@@ -29,19 +31,35 @@ export function cutTarget(selected: readonly GLVolume[], all: readonly GLVolume[
   if (!first || selected.some(v => v.kind !== 'model' || v.buffer.instanceId !== first.instanceId)) return null;
   const parts = all.filter(v => v.kind === 'model' && v.buffer.instanceId === first.instanceId);
   if (parts.length !== selected.length) return null;
-  const bounds = new Box3(), solids = new Box3();
+  const solids = new Box3();
   const signature = parts.map(part => {
     const box = part.getWorldBounds();
-    bounds.union(box);
     if (!solidIds || solidIds.has(part.buffer.volumeId)) solids.union(box);
     return [part.buffer.volumeId, part.geometry.uuid, ...matrixFromTransform(part.instanceTransform).elements,
       ...matrixFromTransform(part.volumeTransform).elements].join(',');
   }).join(';');
-  if (bounds.isEmpty()) return null;
+  if (solids.isEmpty()) return null;
+  const volumes = parts.filter(v => !solidIds || solidIds.has(v.buffer.volumeId));
+  let lastRotation: CutPose['rotation'] | undefined;
+  let rotatedBounds = solids;
+  function boundsAt(rotation: CutPose['rotation']) {
+    if (rotation !== lastRotation) {
+      const inverse = new Matrix4().setFromMatrix3(new Matrix3().fromArray(rotation).transpose());
+      rotatedBounds = new Box3();
+      const vertex = new Vector3();
+      for (const volume of volumes) {
+        const matrix = inverse.clone().multiply(matrixFromTransform(volume.instanceTransform)).multiply(matrixFromTransform(volume.volumeTransform));
+        const points = volume.geometry.getAttribute('position');
+        for (let i = 0; i < points.count; i++) rotatedBounds.expandByPoint(vertex.fromBufferAttribute(points, i).applyMatrix4(matrix));
+      }
+      lastRotation = rotation;
+    }
+    return rotatedBounds;
+  }
   return { objectId: first.objectId, instanceId: first.instanceId, signature,
-    initial: { center: bounds.getCenter(new Vector3()).toArray(), rotation: [1,0,0,0,1,0,0,0,1] },
+    boundsAt, initial: { center: solids.getCenter(new Vector3()).toArray(), rotation: [1,0,0,0,1,0,0,0,1] },
     solidRadius: solids.getSize(new Vector3()).length()/2,
-    radius: Math.max(2, bounds.getSize(new Vector3()).length() * 0.6) };
+    radius: Math.max(2, solids.getSize(new Vector3()).length() * 0.6) };
 }
 
 export const normalOf = (pose: CutPose) => new Vector3().fromArray(pose.rotation, 6);
@@ -98,8 +116,38 @@ export class CutSession {
     if (this.connectors !== list || pose.center !== this.draft?.center || pose.rotation !== this.draft?.rotation) return;
     this.validation = { pose, grouping: this.draft.grouping, list, invalid }; this.emit();
   }
+  private sectionReply: { pose: CutPose; grouping: Draft['grouping']; section: CutSection } | null = null;
+  setSection(pose: CutPose, grouping: Draft['grouping'], section: CutSection) {
+    this.sectionReply = { pose, grouping, section };
+    this.emit();
+  }
+  get section() {
+    const r = this.sectionReply, d = this.draft;
+    return d && r && r.pose.center === d.center && r.pose.rotation === d.rotation && r.grouping === d.grouping ? r.section : null;
+  }
+  private pieceSides: { pose: CutPose; pieces: { id: number; upper: boolean }[] } | null = null;
+  setPieces(pose: CutPose, pieces: { id: number; upper: boolean }[]) {
+    this.pieceSides = { pose, pieces };
+    this.emit();
+  }
+  get bothGroups() {
+    const group = this.draft?.grouping;
+    if (!group) return true;
+    const info = this.pieceSides;
+    if (!info || !sameCutPlane(info.pose, group)) return false;
+    const toggled = new Set(group.toggled);
+    return new Set(info.pieces.map(p => p.upper !== toggled.has(p.id))).size === 2;
+  }
+  canPosition(pose: CutPose) {
+    if (!this.target || !this.draft) return false;
+    const bounds = this.target.boundsAt(pose.rotation);
+    const center = new Vector3(...pose.center), z = normalOf(pose).dot(center);
+    const initial = new Vector3(...this.target.initial.center);
+    return (z < bounds.max.z + 0.5 && z > bounds.min.z - 0.5)
+      || center.distanceToSquared(initial) < new Vector3(...this.draft.center).distanceToSquared(initial);
+  }
   editConnectors() {
-    if (!this.draft || this.start || this.connectorVisit || this.draft.asParts || this.draft.groove || this.busy ||
+    if (!this.draft || !this.bothGroups || this.start || this.connectorVisit || this.draft.asParts || this.draft.groove || this.busy ||
         this.draft.upper === 'discard' || this.draft.lower === 'discard') return;
     this.connectorVisit = {
       layout: { items: this.draft.connectors ?? [], selected: 0 },
@@ -183,6 +231,7 @@ export class CutSession {
   constructor(private readonly emit: () => void) {}
 
   open(target: CutTarget, revision: number | null) {
+    this.sectionReply = null; this.pieceSides = null;
     this.target = target;
     this.revision = revision;
     const pose = this.remembered?.signature === target.signature ? this.remembered.pose : target.initial;
@@ -220,6 +269,7 @@ export class CutSession {
   update(patch: Partial<Draft>, label = 'Edit cut settings') {
     if (!this.draft || this.busy || this.connectorVisit) return;
     const next = { ...this.draft, ...patch };
+    if (patch.center && !this.canPosition(next)) return;
     if (next.connectors?.length && (next.center !== this.draft.center || next.rotation !== this.draft.rotation)) {
       const n = normalOf(next), center = new Vector3(...next.center);
       next.connectors = next.connectors.map(c => {

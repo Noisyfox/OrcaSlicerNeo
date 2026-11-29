@@ -99,7 +99,7 @@ export class SceneInteractionController {
     return cutTarget(selected, this.getVolumes(), solids);
   }
   readonly meshBoolean = new MeshBooleanSession(() => this.getVolumes(), () => this.emit());
-  private booleanIsolation: InstanceHiderLease | null = null;
+  private toolIsolation: InstanceHiderLease | null = null;
 
   private readonly immediateListeners = new Set<() => void>();
   private readonly listeners = new Set<() => void>();
@@ -1478,13 +1478,13 @@ export class SceneInteractionController {
   }
 
   private emit(): void {
-    const target = this.openGizmo === 'mesh-boolean' ? this.meshBoolean.getSnapshot().target : null;
+    const target = this.openGizmo === 'cut' ? this.cut.target : this.openGizmo === 'mesh-boolean' ? this.meshBoolean.getSnapshot().target : null;
     if (target) {
-      if (this.booleanIsolation) this.booleanIsolation.update(target);
-      else this.booleanIsolation = this.instanceHider.acquire(target);
+      if (this.toolIsolation) this.toolIsolation.update(target);
+      else this.toolIsolation = this.instanceHider.acquire(target);
     } else {
-      this.booleanIsolation?.release();
-      this.booleanIsolation = null;
+      this.toolIsolation?.release();
+      this.toolIsolation = null;
     }
     for (const listener of this.immediateListeners) listener();
     if (this.notificationDepth > 0) { this.notificationPending = true; return; }

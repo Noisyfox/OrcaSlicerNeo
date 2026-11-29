@@ -43,6 +43,7 @@ export function CutPieceViewport({ cut }: { cut: CutSession }) {
       pending ??= runtime.getCutPieces({ ...source, revision }).then(result => {
         if (!active || !result.ok) return [];
         owned = buildPieceMeshes(result);
+        cut.setPieces(source, result.pieces);
         setMeshes(owned);
         return owned;
       }).catch(() => []);

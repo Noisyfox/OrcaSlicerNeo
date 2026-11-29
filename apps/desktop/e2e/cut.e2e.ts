@@ -1,3 +1,4 @@
+import { cutPlacementJourney } from './cut-parity-journey';
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
 import { stat } from 'node:fs/promises';
@@ -56,4 +57,16 @@ test('plane gestures preserve plain snap and distinguish Shift click from drawin
   const app = await _electron.launch({ args:['.'], cwd:resolve(__dirname,'..'), env });
   try { await cutDraftJourney(await app.firstWindow()); }
   finally { await app.close(); }
+});
+
+async function runCutJourney(info: import('@playwright/test').TestInfo, journey: (page: import('@playwright/test').Page) => Promise<void>) {
+  const env = { ...process.env, ORCA_E2E: '1', ORCA_E2E_PREFERENCES: info.outputPath('preferences.json') } as Record<string, string>;
+  delete env.ELECTRON_RUN_AS_NODE;
+  const app = await _electron.launch({ args: ['.'], cwd: resolve(__dirname, '..'), env });
+  try { await journey(await app.firstWindow()); }
+  finally { await app.close(); }
+}
+
+test('plane bounds, isolation and one-sided regrouping', async ({}, info) => {
+  await runCutJourney(info, cutPlacementJourney);
 });

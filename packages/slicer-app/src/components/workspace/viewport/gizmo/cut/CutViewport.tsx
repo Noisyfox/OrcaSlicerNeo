@@ -1,19 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Line } from '@react-three/drei';
+import { Html, Line } from '@react-three/drei';
 import { useThree } from '@react-three/fiber';
-import { DoubleSide, Group, Plane, Quaternion, Raycaster, Vector2, Vector3 } from 'three';
+import { BufferGeometry, Float32BufferAttribute, DoubleSide, Group, Plane, Quaternion, Raycaster, Vector2, Vector3 } from 'three';
 import type { SceneInteractionController } from '../../SceneInteractionController';
 import { useSceneInteractionVersion } from '../../SceneInteractionContext';
 import { drawnPlane, normalOf, quaternionOf, rotationOf, type CutPose } from './CutSession';
 
 import { CutGrooveViewport } from './CutGrooveViewport';
 import { CutPieceViewport } from './CutPieceViewport';
+import { cutSectionContains } from './cutSectionContains';
 import { CutPreview } from './CutPreview';
 import { CutVertices } from './CutVertices';
 import { ScreenMarker } from '../measure/MeasureViewport';
 import { useObjectListStore } from '../../../objectList/useObjectListStore';
 
-type Handle = 'translate' | 'x' | 'y' | 'line';
+type Handle = 'plane' | 'translate' | 'x' | 'y' | 'line';
 export function CutViewport({ scene }: { scene: SceneInteractionController }) {
   useSceneInteractionVersion(scene);
   const { gl, camera, invalidate } = useThree();
@@ -29,6 +30,17 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
   const vertices = useMemo(() => new CutVertices(volumes), [volumes]);
   useEffect(() => () => vertices.dispose(), [vertices]);
   const [hover, setHover] = useState<Vector3 | null>(null);
+  const [rotationAxis, setRotationAxis] = useState<string | null>(null);
+  const ticks = useMemo(() => {
+    const points: number[] = [];
+    for (let i = 0; i < 72; i++) {
+      const angle = i*Math.PI/36;
+      for (const radius of [0.65, i % 9 === 0 ? 0.76 : 0.69]) points.push(radius*Math.cos(angle), radius*Math.sin(angle), 0);
+    }
+    return new BufferGeometry().setAttribute('position', new Float32BufferAttribute(points, 3));
+  }, []);
+  useEffect(() => () => ticks.dispose(), [ticks]);
+  const [readout, setReadout] = useState('');
   const [line, setLine] = useState<[Vector3, Vector3] | null>(null);
   useEffect(() => { setHover(null); }, [vertices]);
   useEffect(() => { invalidate(); }, [draft, active, invalidate]);
@@ -43,7 +55,7 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
       return raycaster.ray;
     }
     let drag: { id: number; kind: Handle; pose: CutPose; plane: Plane; axis: Vector3; from: Vector3;
-      x: number; y: number; radius: number; end?: Vector3 } | null = null;
+      x: number; y: number; radius: number; end?: Vector3; moved: boolean; canFlip: boolean } | null = null;
     let click: { id: number; point: Vector3; x: number; y: number } | null = null;
     const pick = (event: PointerEvent) => vertices.pick(event, canvas.getBoundingClientRect(), camera);
     const down = (event: PointerEvent) => {
@@ -62,7 +74,7 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
       const axis = kind === 'x' || kind === 'y' ? new Vector3(kind === 'x' ? 1 : 0, kind === 'y' ? 1 : 0, 0)
         .applyQuaternion(quaternionOf(pose)) : normal;
       const view = camera.getWorldDirection(new Vector3());
-      const facing = kind === 'line' ? view : kind === 'translate'
+      const facing = kind === 'line' ? view : (kind === 'translate' || kind === 'plane')
         ? view.clone().addScaledVector(normal, -view.dot(normal)) : axis.clone();
       if (facing.lengthSq() < 1e-8) facing.copy(view);
       const plane = new Plane().setFromNormalAndCoplanarPoint(facing.normalize(), center);
@@ -71,20 +83,35 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
       event.preventDefault(); event.stopImmediatePropagation();
       canvas.closest<HTMLElement>('[data-testid="viewport"]')?.focus({ preventScroll: true });
       canvas.setPointerCapture(event.pointerId);
-      drag = { id: event.pointerId, kind, pose, plane, axis, from, x: event.clientX, y: event.clientY, radius: cut.target.radius };
+      const local = hit?.point.clone().sub(center).applyQuaternion(quaternionOf(pose).invert());
+      const canFlip = kind === 'plane' && (!!cut.draft.groove || (!!cut.section && !!local && !cutSectionContains(cut.section, local.x, local.y)));
+      drag = { moved: false, canFlip, id: event.pointerId, kind, pose, plane, axis, from, x: event.clientX, y: event.clientY, radius: cut.target.radius };
       const label = kind === 'line' ? 'Draw cut line' :
-        kind === 'translate' ? 'Move cut plane' : 'Rotate cut plane';
+        (kind === 'translate' || kind === 'plane') ? 'Move cut plane' : 'Rotate cut plane';
       cut.begin(label);
     };
     const move = (event: PointerEvent) => {
       if (cut.editor) return;
       if (click && Math.hypot(event.clientX - click.x, event.clientY - click.y) > 4) click = null;
       if (!drag) {
+        if (group.current && cut.draft && cut.target) {
+          pointerRay(event);
+          const handle = raycaster.intersectObject(group.current).find(hit => hit.object.userData.cutHandle)?.object.userData.cutHandle;
+          const rotation = handle === 'x' || handle === 'y';
+          setRotationAxis(rotation ? handle : null);
+          if (handle === 'translate') {
+            const bounds = cut.target.boundsAt(cut.draft.rotation);
+            const z = normalOf(cut.draft).dot(new Vector3(...cut.draft.center));
+            setReadout(`A ${Math.max(0, bounds.max.z-z).toFixed(2)} mm · B ${Math.max(0, z-bounds.min.z).toFixed(2)} mm`);
+          } else setReadout(rotation ? `${handle.toUpperCase()} 0°` : '');
+        }
         setHover(event.buttons || event.metaKey || event.ctrlKey || event.altKey ? null : pick(event));
         return;
       }
       if (event.pointerId !== drag.id || click) return;
       event.stopImmediatePropagation();
+      drag.moved ||= Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 4;
+      if (!drag.moved) return;
       const { pose, axis, from, plane, kind } = drag;
       const center = new Vector3(...pose.center);
       const point = pointerRay(event).intersectPlane(plane, new Vector3());
@@ -92,15 +119,23 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
         if (!point || Math.hypot(event.clientX - drag.x, event.clientY - drag.y) <= 4) return;
         drag.end = point;
         setLine([from, point]);
-      } else if (kind === 'translate') {
+      } else if (kind === 'translate' || kind === 'plane') {
         const facing = Math.abs(camera.getWorldDirection(new Vector3()).dot(axis));
         const distance = point && facing < 0.999 ? point.sub(from).dot(axis)
           : (drag.y - event.clientY) * drag.radius * 2 / canvas.clientHeight;
-        cut.move(distance, pose);
+        cut.move(event.shiftKey ? Math.round(distance) : distance, pose);
+        if (cut.draft && cut.target) {
+          const bounds = cut.target.boundsAt(pose.rotation), z = normalOf(pose).dot(new Vector3(...cut.draft.center));
+          setReadout(`A ${Math.max(0,bounds.max.z-z).toFixed(2)} mm · B ${Math.max(0,z-bounds.min.z).toFixed(2)} mm`);
+        }
       } else {
         const a = from.clone().sub(center).normalize(), b = point?.sub(center).normalize();
-        const angle = b && Math.abs(pointerRay(event).direction.dot(axis)) > 0.05
+        let angle = b && Math.abs(pointerRay(event).direction.dot(axis)) > 0.05
           ? Math.atan2(axis.dot(a.clone().cross(b)), a.dot(b)) : (event.clientX-drag.x + drag.y-event.clientY) * 0.012;
+        const radial = point?.distanceTo(center) ?? 0, r = drag.radius;
+        const step = radial >= r*0.18 && radial <= r*0.36 ? Math.PI/4 : radial >= r*0.55 && radial <= r*0.75 ? Math.PI/36 : 0;
+        if (step) angle = Math.round(angle / step) * step;
+        setReadout(`${kind.toUpperCase()} ${(angle*180/Math.PI).toFixed(1)}°`);
         cut.update({ rotation: rotationOf(new Quaternion().setFromAxisAngle(axis, angle).multiply(quaternionOf(pose))) });
       }
     };
@@ -108,7 +143,7 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
       if (!drag) return;
       const id = drag.id;
       drag = null;
-      setLine(null);
+      setLine(null); setReadout('');
       cut.finish(cancel, label); scene.releaseExternalPointer();
       if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
     };
@@ -127,13 +162,14 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
         const drawn = drawnPlane(cut.target.initial, drag.from, drag.end, camera.getWorldDirection(new Vector3()));
         if (drawn) cut.update(drawn);
       }
+      if (!drag.moved && drag.canFlip) { cut.flip(); event.stopImmediatePropagation(); finish(false, 'Flip cut plane'); return; }
       event.stopImmediatePropagation(); finish(false);
     };
     const cancel = () => { click = null; finish(true); };
     const keyUp = (event: KeyboardEvent) => { if (event.key === 'Shift' && drag?.kind === 'line') cancel(); };
     window.addEventListener('keyup', keyUp);
     window.addEventListener('blur', cancel);
-    const leave = () => setHover(null);
+    const leave = () => { setHover(null); setRotationAxis(null); setReadout(''); };
     canvas.addEventListener('pointerleave', leave);
     canvas.addEventListener('pointerdown', down, true);
     canvas.addEventListener('pointermove', move, true);
@@ -158,14 +194,17 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
     {!draft.groove && <CutPieceViewport cut={cut}/>}
     {draft.groove ? <CutGrooveViewport cut={cut}/> : <CutPreview cut={cut} target={target} pose={draft} revision={cut.revision} volumes={volumes}/>}
     {hover && <ScreenMarker position={hover.toArray()} color="#72e8ff"/>}
+    {readout && <Html position={draft.center} style={{ pointerEvents: 'none' }}><span className="whitespace-nowrap rounded bg-popover px-2 py-1 text-xs text-popover-foreground">{readout}</span></Html>}
     {line && <Line points={line} color="white" depthTest={false} renderOrder={10} />}
     <group visible={!line} ref={group} position={draft.center} quaternion={quaternionOf(draft)}>
-    <mesh userData={{ cutHandle: 'translate' }} renderOrder={2}><planeGeometry args={[r*2,r*2]}/>
+    <mesh userData={{ cutHandle: 'plane' }} renderOrder={2}><planeGeometry args={[r*2,r*2]}/>
       <meshBasicMaterial transparent opacity={0.18} color="#68b4ed" depthWrite={false} side={DoubleSide}/></mesh>
     <mesh position={[0,0,r*0.52]} rotation={[Math.PI/2,0,0]} userData={{ cutHandle: 'translate' }} renderOrder={4}>
       <cylinderGeometry args={[r*0.018,r*0.018,r,12]}/><meshBasicMaterial color="#2898ed" depthTest={false}/></mesh>
     <mesh position={[0,0,r]} rotation={[Math.PI/2,0,0]} userData={{ cutHandle: 'translate' }} renderOrder={4}>
       <coneGeometry args={[r*0.065,r*0.18,16]}/><meshBasicMaterial color="#2898ed" depthTest={false}/></mesh>
+    {rotationAxis && <lineSegments scale={r} rotation={rotationAxis === 'x' ? [0,Math.PI/2,0] : [Math.PI/2,0,0]} geometry={ticks} raycast={() => {}} renderOrder={5}>
+      <lineBasicMaterial color="white" depthTest={false}/></lineSegments>}
     {(['x','y'] as const).map(axis => <mesh key={axis} rotation={axis === 'x' ? [0,Math.PI/2,0] : [Math.PI/2,0,0]}
       userData={{ cutHandle: axis }} renderOrder={3}>
       <torusGeometry args={[r*0.65,r*0.018,8,80]}/>

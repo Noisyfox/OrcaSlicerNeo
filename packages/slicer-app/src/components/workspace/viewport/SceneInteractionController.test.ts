@@ -71,11 +71,11 @@ describe('SceneInteractionController', () => {
     expect(cut.draft?.center).toEqual([20, 5, 0]);
     cut.update({ rotation: [0,0,-1, 0,1,0, 1,0,0] });
     const vertical = cut.draft!;
-    cut.begin(); cut.move(1); cut.move(4); cut.finish();
-    expect(cut.draft?.center).toEqual([25, 5, 0]);
+    cut.begin(); cut.move(0.25); cut.move(0.5); cut.finish();
+    expect(cut.draft?.center).toEqual([20.75, 5, 0]);
     cut.navigate('undo'); expect(cut.draft).toEqual(vertical);
-    cut.navigate('redo'); expect(cut.draft?.center).toEqual([25, 5, 0]);
-    cut.update({ center: [25, 5, 14] });
+    cut.navigate('redo'); expect(cut.draft?.center).toEqual([20.75, 5, 0]);
+    cut.update({ center: [20.75, 5, 14] });
     expect(cut.draft?.rotation).toEqual(vertical.rotation);
     cut.flip(); expect(cut.draft?.rotation[6]).toBeCloseTo(-1);
     cut.update({ upper: 'discard' });
