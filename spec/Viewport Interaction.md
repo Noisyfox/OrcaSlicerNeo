@@ -948,7 +948,9 @@ Perform cut until the layout is valid.
 
 Within the Cut draft, distinguish the last confirmed connector layout from
 the changes made during the current visit to the connector editor. Confirm
-accepts that visit's layout into the draft. Cancel in the connector editor
+accepts that visit's layout as one Cut draft edit. While the connector editor
+is open, Undo and Redo operate only on the current visit. A completed drag or
+numeric field edit is one step. Cancel in the connector editor
 restores the entry layout, including positions, types, dimensions and
 tolerances, and returns to the main Cut panel. Remove all connectors is the
 explicit way to clear a layout. Only Perform cut applies the model operation.

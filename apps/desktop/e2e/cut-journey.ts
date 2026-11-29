@@ -106,3 +106,39 @@ export async function cutGrooveJourney(page: Page) {
   await panel.getByRole('button',{name:'Perform cut'}).click();
   await expect(objects).toHaveCount(2,{timeout:60_000});
 }
+
+export async function cutConnectorHistoryJourney(page: Page) {
+  const { viewport, panel, objects } = await openCutCube(page);
+  const editor = page.getByTestId('cut-connectors');
+  await panel.getByRole('button', { name: 'Connectors' }).click();
+  const center = await page.evaluate(() => {
+    const probe = (window as any).__orcaE2e, { center } = probe.selectionBoundsWorld();
+    probe.setCameraView([center[0],center[1],300], center);
+    return probe.projectWorldToScreen(center);
+  });
+  const rect = (await viewport.locator('canvas[data-engine^="three.js"]').boundingBox())!;
+  await page.mouse.click(rect.x+center.x, rect.y+center.y);
+  await editor.getByRole('combobox',{name:'Type',exact:true}).selectOption('dowel');
+  await editor.getByRole('button',{name:'Confirm'}).click();
+  await panel.getByRole('button',{name:'Connectors (1)'}).click();
+  const undo = page.getByTestId('history-undo');
+  await expect(undo).toBeDisabled();
+  await editor.getByRole('button', { name: 'Remove all' }).click();
+  await undo.click();
+  await expect(editor.getByRole('combobox', { name: 'Type', exact: true })).toHaveValue('dowel');
+  await expect(undo).toBeDisabled();
+  await editor.getByRole('button',{name:'Cancel'}).click();
+  await expect(panel.getByRole('button',{name:'Connectors (1)'})).toBeVisible();
+  await panel.getByRole('button', { name: 'Connectors (1)' }).click();
+  await expect(page.getByTestId('history-redo')).toBeDisabled();
+  await editor.getByRole('button', { name: 'Remove all' }).click();
+  await undo.click();
+  await page.getByTestId('history-redo').click();
+  await expect(editor.getByRole('combobox', { name: 'Type', exact: true })).toHaveCount(0);
+  await editor.getByRole('button', { name: 'Cancel' }).click();
+  await expect(panel.getByRole('button', { name: 'Connectors (1)' })).toBeVisible();
+  await panel.getByRole('button',{name:'Perform cut'}).click();
+  await expect(objects).toHaveCount(3, { timeout: 40_000 });
+  await page.getByTestId('history-undo').click();
+  await expect(objects).toHaveCount(1);
+}

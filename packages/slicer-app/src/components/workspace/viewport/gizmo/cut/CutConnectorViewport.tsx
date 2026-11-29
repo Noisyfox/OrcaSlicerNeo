@@ -21,7 +21,11 @@ export function CutConnectorViewport({ cut }: { cut: CutSession }) {
       if (e.button || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !point(e) || press) return;
       const hit = group.current && picker.intersectObject(group.current)[0];
       press = { id: e.pointerId, x:e.clientX, y:e.clientY, index: hit?.object.userData.connector ?? null, moved: false };
-      if (press.index !== null) cut.selectConnector(press.index);
+      canvas.closest<HTMLElement>('[data-testid="viewport"]')?.focus({ preventScroll: true });
+      if (press.index !== null) {
+        cut.selectConnector(press.index);
+        cut.beginConnectorChange();
+      }
       e.preventDefault(); e.stopImmediatePropagation(); canvas.setPointerCapture(e.pointerId);
     };
     const move = (e: PointerEvent) => {
@@ -31,24 +35,30 @@ export function CutConnectorViewport({ cut }: { cut: CutSession }) {
       const p = point(e);
       if (press.moved && press.index !== null && p) cut.changeConnector({ position:p.toArray() });
     };
-    const release = () => {
-      const id = press?.id; press = null;
-      if (id !== undefined && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    const release = (cancel: boolean) => {
+      if (!press) return;
+      const { id, index } = press;
+      press = null;
+      if (index !== null) cut.finishConnectorChange(cancel);
+      if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
     };
     const up = (e: PointerEvent) => {
       if (!press || e.pointerId !== press.id) return;
       move(e);
       const p = point(e);
       if (!press.moved && press.index === null && p) cut.addConnector(p.toArray());
-      release();
+      release(false);
+    };
+    const cancel = (e: PointerEvent) => {
+      if (press?.id === e.pointerId) release(true);
     };
     canvas.addEventListener('pointerdown',down,true); canvas.addEventListener('pointermove',move,true);
-    canvas.addEventListener('pointerup',up,true); canvas.addEventListener('pointercancel',release,true);
-    canvas.addEventListener('lostpointercapture',release);
+    canvas.addEventListener('pointerup',up,true); canvas.addEventListener('pointercancel',cancel,true);
+    canvas.addEventListener('lostpointercapture',cancel);
     return () => {
-      release(); canvas.removeEventListener('pointerdown',down,true); canvas.removeEventListener('pointermove',move,true);
-      canvas.removeEventListener('pointerup',up,true); canvas.removeEventListener('pointercancel',release,true);
-      canvas.removeEventListener('lostpointercapture',release);
+      release(true); canvas.removeEventListener('pointerdown',down,true); canvas.removeEventListener('pointermove',move,true);
+      canvas.removeEventListener('pointerup',up,true); canvas.removeEventListener('pointercancel',cancel,true);
+      canvas.removeEventListener('lostpointercapture',cancel);
     };
   }, [cut, editing, camera, gl]);
   if (!cut.draft) return null;

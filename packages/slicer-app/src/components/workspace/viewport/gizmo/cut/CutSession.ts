@@ -6,6 +6,20 @@ import { matrixFromTransform } from '../../transformDeltaMath';
 
 export type CutPose = Pick<CutRequest, 'center' | 'rotation'>;
 type Draft = CutPose & Pick<CutRequest, 'upper' | 'lower' | 'asParts' | 'grouping' | 'connectors' | 'groove'>;
+type ConnectorLayout = { items: CutConnector[]; selected: number };
+type ConnectorVisit = {
+  layout: ConnectorLayout;
+  past: ConnectorLayout[];
+  future: ConnectorLayout[];
+  start: ConnectorLayout | null;
+};
+function stepHistory<T>(past: T[], future: T[], current: T, direction: 'undo' | 'redo') {
+  const [from, to] = direction === 'undo' ? [past, future] : [future, past];
+  const previous = from.pop();
+  if (previous !== undefined) to.push(current);
+  return previous;
+}
+
 export interface CutTarget {
   objectId: number;
   instanceId: number;
@@ -75,7 +89,8 @@ export class CutSession {
   setGrooveReply(key: string, error?: string) {
     if (key === this.grooveKey) { this.grooveReply = { key, error }; this.emit(); }
   }
-  editor: { items: CutConnector[]; selected: number } | null = null;
+  private connectorVisit: ConnectorVisit | null = null;
+  get editor() { return this.connectorVisit?.layout ?? null; }
   private validation: { pose: CutPose; grouping: Draft['grouping']; list: CutConnector[]; invalid: number[] } | null = null;
   get connectors() { return this.editor?.items ?? this.draft?.connectors; }
   get invalidConnectors() {
@@ -89,35 +104,78 @@ export class CutSession {
     this.validation = { pose, grouping: this.draft.grouping, list, invalid }; this.emit();
   }
   editConnectors() {
-    if (!this.draft || this.draft.asParts || this.draft.groove || this.busy || this.draft.upper === 'discard' || this.draft.lower === 'discard') return;
-    this.editor = { items: this.draft.connectors ?? [], selected: 0 }; this.emit();
+    if (!this.draft || this.start || this.connectorVisit || this.draft.asParts || this.draft.groove || this.busy ||
+        this.draft.upper === 'discard' || this.draft.lower === 'discard') return;
+    this.connectorVisit = {
+      layout: { items: this.draft.connectors ?? [], selected: 0 },
+      past: [], future: [], start: null,
+    };
+    this.notify();
   }
   selectConnector(index: number) {
-    if (this.editor) { this.editor = { ...this.editor, selected: index }; this.emit(); }
+    const visit = this.connectorVisit;
+    if (visit && visit.layout.items[index]) {
+      visit.layout = { ...visit.layout, selected: index };
+      this.emit();
+    }
+  }
+  private setConnectorLayout(layout: ConnectorLayout) {
+    const visit = this.connectorVisit;
+    if (!visit) return;
+    if (!visit.start) {
+      visit.past.push(visit.layout);
+      visit.future = [];
+    }
+    visit.layout = layout;
+    this.notify();
+  }
+  beginConnectorChange() {
+    const visit = this.connectorVisit;
+    if (visit && !visit.start) visit.start = visit.layout;
+  }
+  finishConnectorChange(cancel = false) {
+    const visit = this.connectorVisit;
+    if (!visit?.start) return;
+    const start = visit.start;
+    visit.start = null;
+    if (cancel || JSON.stringify(start.items) === JSON.stringify(visit.layout.items)) {
+      visit.layout = start;
+    } else {
+      visit.past.push(start);
+      visit.future = [];
+    }
+    this.notify();
   }
   addConnector(position: CutConnector['position']) {
     if (!this.editor) return;
-    const template = this.editor.items[this.editor.selected] ?? { type: 'plug', shape: 'circle', style: 'prism',
+    const { items, selected } = this.editor;
+    const template = items[selected] ?? { type: 'plug', shape: 'circle', style: 'prism',
       diameter: 4, depth: 3, diameterTolerance: 0.2, depthTolerance: 0.1, angle: 0 } as const;
-    this.editor = { selected: this.editor.items.length, items: [...this.editor.items, { ...template, position }] };
-    this.emit();
+    this.setConnectorLayout({ selected: items.length, items: [...items, { ...template, position }] });
   }
   changeConnector(patch: Partial<CutConnector>) {
     if (!this.editor) return;
     const { selected, items } = this.editor;
-    this.editor = { selected, items: items.map((c,i) => i === selected ? { ...c, ...patch } : c) };
-    this.emit();
+    const current = items[selected];
+    if (!current) return;
+    const changed = { ...current, ...patch };
+    if (JSON.stringify(changed) === JSON.stringify(current)) return;
+    const next = items.slice();
+    next[selected] = changed;
+    this.setConnectorLayout({ selected, items: next });
   }
   removeConnectors(all: boolean) {
-    if (!this.editor) return;
-    const items = all ? [] : this.editor.items.filter((_,i) => i !== this.editor!.selected);
-    this.editor = { items, selected: Math.max(0, Math.min(items.length-1, this.editor.selected)) }; this.emit();
+    if (!this.editor?.items.length) return;
+    const { items, selected } = this.editor;
+    const next = all ? [] : items.filter((_, i) => i !== selected);
+    this.setConnectorLayout({ items: next, selected: Math.max(0, Math.min(selected, next.length - 1)) });
   }
   endConnectorEdit(confirm: boolean) {
     if (!this.editor || (confirm && !this.connectorsReady)) return;
-    const items = this.editor.items; this.editor = null;
+    const { items } = this.editor;
+    this.connectorVisit = null;
     if (confirm) this.update({ connectors: items.length ? items : undefined });
-    this.emit();
+    this.notify();
   }
   pickPiece: ((ray: Ray) => void) | null = null;
   togglePiece(pose: CutPose, id: number) {
@@ -137,7 +195,7 @@ export class CutSession {
     this.target = target;
     this.revision = revision;
     const pose = this.remembered?.signature === target.signature ? this.remembered.pose : target.initial;
-    this.editor = null; this.validation = null; this.grooveReply = null;
+    this.connectorVisit = null; this.validation = null; this.grooveReply = null;
     this.draft = { ...pose, groove: this.remembered?.signature === target.signature ? this.remembered.groove : undefined, connectors: this.remembered?.signature === target.signature ? this.remembered.connectors : undefined, upper: 'place', lower: 'keep', asParts: false };
     this.past = []; this.future = []; this.start = null;
     this.notify();
@@ -146,19 +204,22 @@ export class CutSession {
     if (!this.target || !this.draft) return;
     const { center, rotation } = this.start ?? this.draft;
     this.remembered = remember ? { signature: this.target.signature, pose: { center, rotation }, connectors: (this.start ?? this.draft).connectors, groove: (this.start ?? this.draft).groove } : null;
-    this.editor = null; this.validation = null; this.grooveReply = null;
+    this.connectorVisit = null; this.validation = null; this.grooveReply = null;
     this.target = null; this.draft = null; this.start = null;
     this.past = []; this.future = [];
     this.notify();
   }
   private notify() {
-    useCutHistory.setState({ session: this.draft ? this : null, undo: !!this.past.length && !this.busy,
-      redo: !!this.future.length && !this.busy });
+    const visit = this.connectorVisit;
+    const pending = !!visit?.start && visit.start.items !== visit.layout.items;
+    useCutHistory.setState({ session: this.draft ? this : null,
+      undo: !this.busy && (pending || (visit?.past ?? this.past).length > 0),
+      redo: !this.busy && !pending && (visit?.future ?? this.future).length > 0 });
     this.emit();
   }
   begin() { if (this.draft && !this.busy && !this.start) { this.start = this.draft; this.grooveReply = null; this.emit(); } }
   update(patch: Partial<Draft>) {
-    if (!this.draft || this.busy) return;
+    if (!this.draft || this.busy || this.connectorVisit) return;
     const next = { ...this.draft, ...patch };
     if (next.connectors?.length && (next.center !== this.draft.center || next.rotation !== this.draft.rotation)) {
       const n = normalOf(next), center = new Vector3(...next.center);
@@ -188,14 +249,19 @@ export class CutSession {
   }
   navigate(direction: 'undo' | 'redo') {
     if (!this.draft || this.busy || this.start) return;
-    const from = direction === 'undo' ? this.past : this.future;
-    const previous = from.pop();
-    if (previous) {
-      (direction === 'undo' ? this.future : this.past).push(this.draft);
+    const visit = this.connectorVisit;
+    if (visit) {
+      this.finishConnectorChange();
+      const layout = stepHistory(visit.past, visit.future, visit.layout, direction);
+      if (!layout) return;
+      visit.layout = layout;
+    } else {
+      const draft = stepHistory(this.past, this.future, this.draft, direction);
+      if (!draft) return;
       this.grooveReply = null;
-      this.draft = previous;
-      this.notify();
+      this.draft = draft;
     }
+    this.notify();
   }
   move(distance: number, pose: CutPose | null = this.draft) {
     if (pose) this.update({ center: new Vector3(...pose.center).addScaledVector(normalOf(pose), distance).toArray() });

@@ -65,3 +65,57 @@ it('invalidates exact dovetail previews during gestures and accepts only the set
   expect(grooveSpacing({...initialGroove,width:4,flankAngle:90,gap:3},20)).toBeCloseTo(7);
   cut.close(false);
 });
+
+it('isolates each connector visit, groups gestures and restores the outer history on exit', async () => {
+  const { CutSession, useCutHistory } = await import('./CutSession');
+  const cut = new CutSession(() => {});
+  const initial: CutPose = { center: [0,0,0], rotation: [1,0,0,0,1,0,0,0,1] };
+  cut.open({ initial, signature: 'cube', objectId: 1, instanceId: 2, radius: 5, solidRadius: 4 }, 1);
+  cut.editConnectors();
+  cut.addConnector([0,0,0]);
+  cut.changeConnector({ type: 'dowel' });
+  cut.validateConnectors(initial, cut.connectors!, []);
+  cut.endConnectorEdit(true);
+  const confirmed = cut.draft!.connectors!;
+  // Leave an outer redo available before opening a fresh visit.
+  cut.move(1);
+  cut.navigate('undo');
+  cut.editConnectors();
+  expect(useCutHistory.getState()).toMatchObject({ undo: false, redo: false });
+  cut.navigate('redo');
+  expect(cut.draft!.center).toEqual(initial.center);
+  cut.removeConnectors(true);
+  cut.navigate('undo');
+  expect(cut.editor!.items).toBe(confirmed);
+  cut.navigate('undo');
+  expect(cut.draft!.connectors).toBe(confirmed);
+  cut.navigate('redo');
+  expect(cut.editor!.items).toEqual([]);
+  cut.endConnectorEdit(false);
+  expect(cut.connectors).toBe(confirmed);
+  expect(useCutHistory.getState()).toMatchObject({ undo: true, redo: true });
+
+  cut.editConnectors();
+  cut.beginConnectorChange();
+  cut.changeConnector({ position: [1,0,0] });
+  cut.changeConnector({ position: [2,0,0] });
+  cut.finishConnectorChange();
+  cut.navigate('undo');
+  expect(cut.editor!.items).toBe(confirmed);
+  expect(useCutHistory.getState().undo).toBe(false);
+  cut.beginConnectorChange();
+  cut.changeConnector({ position: [3,0,0] });
+  cut.finishConnectorChange(true);
+  expect(cut.connectors).toBe(confirmed);
+  expect(useCutHistory.getState().redo).toBe(true);
+  cut.addConnector([4,0,0]);
+  expect(useCutHistory.getState().redo).toBe(false);
+  cut.changeConnector({ depth: 5 });
+  cut.validateConnectors(initial, cut.connectors!, []);
+  cut.endConnectorEdit(true);
+  expect(cut.connectors).toHaveLength(2);
+  expect(useCutHistory.getState().redo).toBe(false);
+  cut.navigate('undo');
+  expect(cut.connectors).toBe(confirmed);
+  cut.close(false);
+});

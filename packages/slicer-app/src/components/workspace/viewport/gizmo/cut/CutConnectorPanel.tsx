@@ -23,6 +23,8 @@ export function CutConnectorPanel({ cut }: { cut: CutSession }) {
         ['depthTolerance','Depth tolerance (mm)'],['angle','Rotation (°)']] as const).map(([key,label]) =>
         <label key={key} className="flex justify-between">{label}
           <input className="w-20 rounded border px-1" type="number" step="any" value={current[key]}
+            onFocus={() => cut.beginConnectorChange()} onBlur={() => cut.finishConnectorChange()}
+            onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
             onChange={e => { if (Number.isFinite(e.target.valueAsNumber)) cut.changeConnector({ [key]:e.target.valueAsNumber }); }}/>
         </label>)}
       <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => cut.removeConnectors(false)}>Remove</Button>
