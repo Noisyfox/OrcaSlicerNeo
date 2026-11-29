@@ -569,9 +569,8 @@ EMSCRIPTEN_KEEPALIVE const char* orc_add_model(const char* data, int len, const 
 }
 
 
-// GUI_ObjectList::create_mesh uses this rule for both new objects and parts.
-static double primitive_side(const PlateBounds& bounds) {
-    return 0.1 * std::max(bounds.max_x - bounds.min_x, bounds.max_y - bounds.min_y);
+static double max_bed_dimension(const PlateBounds& bounds) {
+    return std::max(bounds.max_x - bounds.min_x, bounds.max_y - bounds.min_y);
 }
 
 static TriangleMesh make_primitive(const std::string& type_str, double side) {
@@ -615,7 +614,7 @@ EMSCRIPTEN_KEEPALIVE const char* orc_add_shape(const char* type, const char* nam
             : Vec3d::Zero();
         const std::string type_str = type ? type : "";
         const std::string object_name = (name && *name) ? name : type_str;
-        const double side = primitive_side(placement_bounds);
+        const double side = 0.1 * max_bed_dimension(placement_bounds);
         TriangleMesh mesh = make_primitive(type_str, side);
         const BoundingBoxf3 bb = mesh.bounding_box();
 
@@ -683,7 +682,7 @@ EMSCRIPTEN_KEEPALIVE const char* orc_add_volume(const char* request_json, const 
         if (primitive) {
             const auto bounds = selected_plate_bounds();
             mesh = make_primitive(request.at("shape").get<std::string>(),
-                primitive_side(bounds));
+                0.1 * max_bed_dimension(bounds));
             name = "Generic-" + request.at("shape").get<std::string>();
         } else {
             if (!data || len <= 0) return error_json("no model bytes");
@@ -1291,11 +1290,7 @@ EMSCRIPTEN_KEEPALIVE const char* orc_instances_to_separate_objects(double object
     }
 }
 
-// Add a new instance to an object. libslic3r's add_instance() (no args) stacks
-// it at the object origin (identity), overlapping instance 0 — which reads as
-// "nothing happened". Place it visibly to the right of the existing instances
-// (object width + a gap, along X) so the copy is immediately visible and can be
-// moved. Returns the new stable instance ID.
+// Match Plater::increase_instances: offset the copy diagonally in world XY.
 EMSCRIPTEN_KEEPALIVE const char* orc_add_instance(double object_id) {
     try {
         const auto id = to_object_id(object_id);
@@ -1305,14 +1300,12 @@ EMSCRIPTEN_KEEPALIVE const char* orc_add_instance(double object_id) {
         std::set<std::size_t> affected_instances;
         append_instance_ids(*obj, affected_instances);
         const auto affected_before = member_plate_ids_for_instances(affected_instances);
-        const BoundingBoxf3& bbox = obj->bounding_box_exact();
-        const double width = static_cast<double>(bbox.size().x());
-        const double step = width > 0.0 ? width + 30.0 : 30.0;
-        const Slic3r::Vec3d base = obj->instances.empty()
-            ? Slic3r::Vec3d(0, 0, 0)
-            : obj->instances.back()->get_offset();
+        const double step = 0.05 * max_bed_dimension(selected_plate_bounds());
+        const ModelInstance* source = obj->instances.empty() ? nullptr : obj->instances.back();
         ModelInstance* inst = obj->add_instance();
-        inst->set_offset(Slic3r::Vec3d(base.x() + step, base.y(), base.z()));
+        if (source != nullptr)
+            inst->set_transformation(source->get_transformation());
+        inst->set_offset(inst->get_offset() + Vec3d(step, step, 0.));
         obj->config.touch();
         append_instance_ids(*obj, affected_instances);
         rebuild_plate_membership(true);

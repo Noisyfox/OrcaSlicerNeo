@@ -3072,6 +3072,24 @@ describe('SlicerClient bridge contract', () => {
       expect(after.objects[0].instances.map((i) => i.id)).toEqual([...beforeIds, r.instanceId]);
     });
 
+    it('places the copy diagonally by 5% of the bed size with the last instance orientation and scale', async () => {
+      const c = createClient(async () => createMockModule({ instanceCount: 2 }));
+      await c.addModel(new Uint8Array(4), 'stl');
+      const [, last] = (await c.getModelMesh()).objects;
+      const transform: ModelTransform = {
+        offset: [50, 10, 5], rotation: [0, 0, Math.PI / 2], scale: [2, 1, 1], mirror: [1, 1, 1],
+        matrix: [0, 2, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 50, 10, 5, 1],
+      };
+      expect((await c.setModelTransform(0, 0, 1, transform, last.volumeTransform)).ok).toBe(true);
+      const added = await c.addInstance(last.objectId);
+      const mesh = await c.getModelMesh();
+      const copy = mesh.objects.find(item => item.instanceId === added.instanceId)!.instanceTransform;
+      // The selected fixture printer has a 220 mm bed.
+      expect(copy).toEqual({ ...transform, offset: [61, 21, 5],
+        matrix: [...transform.matrix!.slice(0, 12), 61, 21, 5, 1] });
+      expect(mesh.objects[1].instanceTransform).toEqual(transform);
+    });
+
     it('removeInstance removes a specific instance', async () => {
       const c = createClient(async () => createMockModule({ instanceCount: 2 }));
       await c.addModel(new Uint8Array(4), 'stl');
