@@ -5,7 +5,7 @@ export class CutSectionQueue<Success = Extract<CutSectionResult, { ok: true }>> 
   private latest: { request: CutSectionRequest; key: string } | null = null;
   private running = false;
   constructor(private readonly compute: (request: CutSectionRequest) => Promise<Success | Failure>,
-    private readonly publish: (key: string, result: Success | Failure) => void) {}
+    private readonly publish: (key: string, result: Success | Failure, request: CutSectionRequest) => void) {}
 
   request(request: CutSectionRequest, key: string) {
     this.latest = { request, key };
@@ -22,7 +22,7 @@ export class CutSectionQueue<Success = Extract<CutSectionResult, { ok: true }>> 
         catch (error) { result = { ok: false, error: String(error) }; }
         if (this.latest === item) {
           this.latest = null;
-          this.publish(item.key, result);
+          this.publish(item.key, result, item.request);
         }
       }
     } finally { this.running = false; }

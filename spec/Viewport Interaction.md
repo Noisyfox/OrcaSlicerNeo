@@ -943,6 +943,11 @@ Verify this distinction with a multipart, multi-filament fixture.
 
 ### Confirmed manual connector editing
 
+A left click places a connector only inside an active cross-section of the
+target, excluding holes. Dragging an existing connector moves it on the cut
+plane. A left drag starting elsewhere, including on an empty part of the
+cross-section, orbits the camera without changing the connector layout.
+
 When the cut plane moves, project each connector center orthogonally onto
 the new plane, following Orca. Parallel translation preserves spacing.
 Tilting the plane can change spacing. Revalidate the resulting layout,

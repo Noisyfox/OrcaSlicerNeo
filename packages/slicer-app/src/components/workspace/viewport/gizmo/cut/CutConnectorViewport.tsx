@@ -1,11 +1,14 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
 import { Group, Plane, Raycaster, Vector2, Vector3 } from 'three';
 import { normalOf, quaternionOf, type CutSession } from './CutSession';
+import { cutSectionContains, type CutSection } from './cutSectionContains';
 
-export function CutConnectorViewport({ cut }: { cut: CutSession }) {
+export function CutConnectorViewport({ cut, section }: { cut: CutSession; section: CutSection | null }) {
   const { gl, camera } = useThree();
   const group = useRef<Group>(null), editing = !!cut.editor;
+  const contours = useRef(section);
+  useLayoutEffect(() => { contours.current = section; }, [section]);
   useEffect(() => {
     if (!editing) return;
     const canvas = gl.domElement, picker = new Raycaster();
@@ -17,48 +20,67 @@ export function CutConnectorViewport({ cut }: { cut: CutSession }) {
       return picker.ray.intersectPlane(new Plane().setFromNormalAndCoplanarPoint(normalOf(cut.draft),
         new Vector3(...cut.draft.center)), new Vector3());
     }
+    function inside(p: Vector3) {
+      if (!cut.draft || !contours.current) return false;
+      const local = p.clone().sub(new Vector3(...cut.draft.center)).applyQuaternion(quaternionOf(cut.draft).invert());
+      return cutSectionContains(contours.current, local.x, local.y);
+    }
     const down = (e: PointerEvent) => {
-      if (e.button || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !point(e) || press) return;
+      if (e.button !== 0 || !e.isPrimary || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || press) return;
+      const p = point(e);
       const hit = group.current && picker.intersectObject(group.current)[0];
-      press = { id: e.pointerId, x:e.clientX, y:e.clientY, index: hit?.object.userData.connector ?? null, moved: false };
+      const index: number | null = hit?.object.userData.connector ?? null;
+      if (index === null && (!p || !inside(p))) return;
+      press = { id: e.pointerId, x: e.clientX, y: e.clientY, index, moved: false };
       canvas.closest<HTMLElement>('[data-testid="viewport"]')?.focus({ preventScroll: true });
-      if (press.index !== null) {
-        cut.selectConnector(press.index);
-        cut.beginConnectorChange('Move connector');
-      }
+      // Observe a possible placement click while OrbitControls owns the drag.
+      if (index === null) return;
+      cut.selectConnector(index);
+      cut.beginConnectorChange('Move connector');
       e.preventDefault(); e.stopImmediatePropagation(); canvas.setPointerCapture(e.pointerId);
     };
     const move = (e: PointerEvent) => {
       if (!press || e.pointerId !== press.id) return;
+      press.moved ||= Math.hypot(e.clientX - press.x, e.clientY - press.y) > 4;
+      if (press.index === null) return;
       e.stopImmediatePropagation();
-      press.moved ||= Math.hypot(e.clientX-press.x, e.clientY-press.y) > 4;
       const p = point(e);
-      if (press.moved && press.index !== null && p) cut.changeConnector({ position:p.toArray() });
+      if (press.moved && p) cut.changeConnector({ position: p.toArray() });
     };
     const release = (cancel: boolean) => {
       if (!press) return;
       const { id, index } = press;
       press = null;
-      if (index !== null) cut.finishConnectorChange(cancel);
-      if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+      if (index !== null) {
+        cut.finishConnectorChange(cancel);
+        if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+      }
     };
     const up = (e: PointerEvent) => {
       if (!press || e.pointerId !== press.id) return;
       move(e);
-      const p = point(e);
-      if (!press.moved && press.index === null && p) cut.addConnector(p.toArray());
+      if (!press.moved && press.index === null) {
+        const p = point(e);
+        if (p && inside(p)) cut.addConnector(p.toArray());
+      }
       release(false);
     };
     const cancel = (e: PointerEvent) => {
       if (press?.id === e.pointerId) release(true);
     };
+    const leave = (e: PointerEvent) => { if (press?.index === null) cancel(e); };
+    const blur = () => release(true);
     canvas.addEventListener('pointerdown',down,true); canvas.addEventListener('pointermove',move,true);
     canvas.addEventListener('pointerup',up,true); canvas.addEventListener('pointercancel',cancel,true);
     canvas.addEventListener('lostpointercapture',cancel);
+    canvas.addEventListener('pointerleave',leave);
+    window.addEventListener('blur',blur);
     return () => {
       release(true); canvas.removeEventListener('pointerdown',down,true); canvas.removeEventListener('pointermove',move,true);
       canvas.removeEventListener('pointerup',up,true); canvas.removeEventListener('pointercancel',cancel,true);
       canvas.removeEventListener('lostpointercapture',cancel);
+      canvas.removeEventListener('pointerleave',leave);
+      window.removeEventListener('blur',blur);
     };
   }, [cut, editing, camera, gl]);
   if (!cut.draft) return null;

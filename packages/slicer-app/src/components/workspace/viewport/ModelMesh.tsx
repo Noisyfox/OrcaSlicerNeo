@@ -125,7 +125,7 @@ export const GLVolumeMesh = memo(function GLVolumeMesh({ data, interactive = tru
         userData={{ orcaRaycastRole: data instanceof WipeTowerVolume ? 'prime-tower' : MODEL_BODY_RAYCAST, orcaVolume: data,
           ...(data instanceof WipeTowerVolume ? { plateId: data.plateId, primeTower: true } : {}) }}
         onPointerDown={interactive ? (event) => {
-          if (event.nativeEvent.button !== 0) return;
+          if (event.nativeEvent.button !== 0 || sceneInteraction.cut.editor) return;
           if (!sceneInteraction.pointerStartsOnGizmo) {
             onModelSelection?.();
             event.nativeEvent.stopImmediatePropagation();

@@ -13,7 +13,7 @@ export function CutConnectorPanel({ cut }: { cut: CutSession }) {
   const current = items[selected];
   return <section aria-label="Cut connectors" data-testid="cut-connectors" className="space-y-2 text-sm">
     <h2 className="text-module font-semibold">Connectors</h2>
-    <p className="text-muted-foreground">Click the plane to add a connector. Drag a connector to move it.</p>
+    <p className="text-muted-foreground">Click inside the cut section to add a connector. Drag a connector to move it, or drag elsewhere to rotate the view.</p>
     {current && <>
       <CutSelect label="Connector" value={selected} onChange={index => cut.selectConnector(index)}
         choices={items.map((connector, index) => ({ value: index, label: `${index + 1} · ${choice(connector.type).label}` }))} />

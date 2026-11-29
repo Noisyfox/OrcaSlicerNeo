@@ -6,7 +6,6 @@ import { useSceneInteractionVersion } from '../../SceneInteractionContext';
 import { drawnPlane, normalOf, quaternionOf, rotationOf, type CutPose } from './CutSession';
 
 import { CutGrooveViewport } from './CutGrooveViewport';
-import { CutConnectorViewport } from './CutConnectorViewport';
 import { CutPieceViewport } from './CutPieceViewport';
 import { CutPreview } from './CutPreview';
 import { CutVertices } from './CutVertices';
@@ -144,7 +143,6 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
   const r = target.radius;
   return <>
     {!draft.groove && <CutPieceViewport cut={cut}/>}
-    <CutConnectorViewport cut={cut}/>
     {draft.groove ? <CutGrooveViewport cut={cut}/> : <CutPreview cut={cut} target={target} pose={draft} revision={cut.revision} volumes={volumes}/>}
     {hover && <ScreenMarker position={hover.toArray()} color="#72e8ff"/>}
     <group ref={group} position={draft.center} quaternion={quaternionOf(draft)}>

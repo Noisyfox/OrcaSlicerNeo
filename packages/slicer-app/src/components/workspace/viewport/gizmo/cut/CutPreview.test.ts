@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { BoxGeometry, OrthographicCamera, Vector3 } from 'three';
 import type { CutSectionRequest, CutSectionResult, ModelTransform } from '@slicer/client';
+import { cutSectionContains, type CutSection } from './cutSectionContains';
 import { CutSectionQueue } from './CutSectionQueue';
 import { CutVertices } from './CutVertices';
 
@@ -16,7 +17,7 @@ it('coalesces a drag, a reversal and a session exit without publishing stale sec
   expect(compute).toHaveBeenLastCalledWith({ ...request, center: [0,0,-1] });
   expect(publish).not.toHaveBeenCalled();
   pending.shift()!(result); await Promise.resolve();
-  expect(publish).toHaveBeenCalledWith('-1', result);
+  expect(publish).toHaveBeenCalledWith('-1', result, { ...request, center: [0,0,-1] });
   queue.request(request, 'old session'); queue.clear(); pending.shift()!(result); await Promise.resolve();
   expect(publish).toHaveBeenCalledTimes(1);
 });
@@ -37,4 +38,20 @@ it('picks the front boundary endpoint within the same CSS radius after zoom', ()
     expect(vertices.pick({ clientX: 230, clientY: 250 }, rect, camera)).toBeNull();
   }
   geometry.dispose(); vertices.dispose();
+});
+
+it('places connectors only in solid section contours, including islands inside holes', () => {
+  const square = (x: number, y: number, size: number) => [x,y, x+size,y, x+size,y+size, x,y+size];
+  const section: CutSection = {
+    ok: true, invalidConnectors: [],
+    loops: [false, true, false, false].map(hole => ({ count: 4, hole })),
+    xy: new Float32Array([...square(0,0,10), ...square(2,2,6), ...square(4,4,2), ...square(12,0,3)]),
+  };
+  expect(cutSectionContains(section, 1, 5)).toBe(true);
+  expect(cutSectionContains(section, 3, 5)).toBe(false);
+  expect(cutSectionContains(section, 5, 5)).toBe(true);
+  expect(cutSectionContains(section, 11, 1)).toBe(false);
+  expect(cutSectionContains(section, 13, 1)).toBe(true);
+  expect(cutSectionContains(section, 16, 5)).toBe(false);
+  expect(cutSectionContains({ ...section, loops: [], xy: new Float32Array() }, 0, 0)).toBe(false);
 });

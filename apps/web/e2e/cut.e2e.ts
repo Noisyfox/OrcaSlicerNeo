@@ -1,6 +1,6 @@
 import { test, expect } from './browser-fixture';
 import { waitForProjectLoad } from '../../desktop/e2e/project-menu';
-import { cutConnectorHistoryJourney, cutDraftJourney, cutProjectJourney, cutGrooveJourney, openCutCube } from '../../desktop/e2e/cut-journey';
+import { cutConnectorPointerJourney, cutConnectorHistoryJourney, cutDraftJourney, cutProjectJourney, cutGrooveJourney, openCutPrimitive } from '../../desktop/e2e/cut-journey';
 test.skip(process.env.ORCA_E2E_REAL !== '1', 'requires built Cut WASM');
 test.setTimeout(300_000);
 test('Cut draft in Prepare', async ({ page }) => {
@@ -28,7 +28,7 @@ test('applied Cut survives project history, Web 3MF download, reopen and slicing
 
 test('right release reassigns the nearest cut piece; a right drag pans', async ({ page }) => {
   await page.goto('/');
-  const { viewport, panel } = await openCutCube(page);
+  const { viewport, panel } = await openCutPrimitive(page);
   const probePoint = await page.evaluate(() => {
     const probe = (window as any).__orcaE2e, { center, max } = probe.selectionBoundsWorld();
     probe.setCameraView([center[0],center[1],300], center);
@@ -58,4 +58,9 @@ test('connector editor confirms a dowel, cancels a second visit and applies the 
 test('dovetail arrays preview on confirmation and reject an oversized layout before applying', async ({ page }) => {
   await page.goto('/');
   await cutGrooveJourney(page);
+});
+
+test('connector placement respects the section and leaves canvas drags to the camera', async ({ page }) => {
+  await page.goto('/');
+  await cutConnectorPointerJourney(page);
 });

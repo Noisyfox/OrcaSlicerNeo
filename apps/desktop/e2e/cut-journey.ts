@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
-import { centers, history, ready, selectPrinter } from './arrangement-journey';
+import { camera, centers, history, ready, selectPrinter } from './arrangement-journey';
 
-export async function openCutCube(page: Page) {
+export async function openCutPrimitive(page: Page, primitive: 'cube' | 'torus' = 'cube') {
   await ready(page);
   await selectPrinter(page, 'Bambu Lab P1P 0.4 nozzle');
   const viewport = page.getByTestId('viewport');
@@ -9,7 +9,7 @@ export async function openCutCube(page: Page) {
   if (!canvas) throw new Error('missing viewport');
   await page.mouse.click(canvas.x + canvas.width - 40, canvas.y + 80, { button: 'right' });
   await page.getByTestId('btn-add-primitive').click();
-  await page.getByTestId('btn-add-cube').click();
+  await page.getByTestId(`btn-add-${primitive}`).click();
   await page.getByTestId('config-mode-scoped').click();
   const objects = page.getByTestId('object-list').locator('section[data-testid^="plate-group-"] > div[data-testid^="object-"]');
   await objects.first().getByRole('button').first().click();
@@ -21,7 +21,7 @@ export async function openCutCube(page: Page) {
 }
 
 export async function cutDraftJourney(page: Page) {
-  const { viewport, panel } = await openCutCube(page);
+  const { viewport, panel } = await openCutPrimitive(page);
   const count = (await history(page)).undoEntries.length;
   const height = panel.getByRole('spinbutton', { name: 'Cut position Z' });
   const initial = Number(await height.inputValue());
@@ -70,7 +70,7 @@ export async function cutDraftJourney(page: Page) {
 }
 
 export async function cutProjectJourney(page: Page, roundtrip: () => Promise<void>) {
-  const { objects, panel } = await openCutCube(page);
+  const { objects, panel } = await openCutPrimitive(page);
   const initial = (await history(page)).undoEntries.length;
   const height = panel.getByRole('spinbutton', { name: 'Cut position Z' });
   await height.fill('8'); await height.press('Enter');
@@ -95,7 +95,7 @@ export async function cutProjectJourney(page: Page, roundtrip: () => Promise<voi
 }
 
 export async function cutGrooveJourney(page: Page) {
-  const { panel, objects } = await openCutCube(page);
+  const { panel, objects } = await openCutPrimitive(page);
   const mode = panel.getByRole('combobox', { name: 'Cut mode' });
   await mode.focus();
   await mode.press('c');
@@ -118,7 +118,7 @@ export async function cutGrooveJourney(page: Page) {
 }
 
 export async function cutConnectorHistoryJourney(page: Page) {
-  const { viewport, panel, objects } = await openCutCube(page);
+  const { viewport, panel, objects } = await openCutPrimitive(page);
   const editor = page.getByTestId('cut-connectors');
   const undo = page.getByTestId('history-undo'), redo = page.getByTestId('history-redo');
   const menu = page.getByRole('menu');
@@ -185,4 +185,63 @@ export async function cutConnectorHistoryJourney(page: Page) {
   await expect(objects).toHaveCount(3, { timeout: 40_000 });
   await page.getByTestId('history-undo').click();
   await expect(objects).toHaveCount(1);
+}
+
+export async function cutConnectorPointerJourney(page: Page) {
+  const { viewport, panel } = await openCutPrimitive(page, 'torus');
+  await panel.getByRole('button', { name: 'Connectors' }).click();
+  const editor = page.getByTestId('cut-connectors');
+  const rect = (await viewport.locator('canvas[data-engine^="three.js"]').boundingBox())!;
+  const points = async () => {
+    const projected = await page.evaluate(() => {
+      const probe = (window as any).__orcaE2e;
+      const { center, max } = probe.selectionBoundsWorld();
+      probe.setCameraView([center[0], center[1] - 50, center[2] + 95], center);
+      // The torus tube radius is half its Z extent.
+      const solid = [max[0] - (max[2] - center[2]), center[1], center[2]];
+      const exterior = [max[0] + 3, center[1], center[2]];
+      return [solid, exterior, center].map(p => probe.projectWorldToScreen(p));
+    });
+    return projected.map((p: { x: number; y: number }) => ({ x: rect.x + p.x, y: rect.y + p.y }));
+  };
+  const undo = page.getByTestId('history-undo');
+  const [, outside, hole] = await points();
+  for (const p of [outside, hole]) {
+    await page.mouse.click(p.x, p.y);
+    await expect(editor).toBeVisible();
+    await expect(undo).toBeDisabled();
+  }
+  const cameraTravel = async (from: number[]) =>
+    Math.hypot(...(await camera(page)).position.map((v, axis) => v - from[axis]));
+  for (const index of [1, 0]) {
+    const start = (await points())[index];
+    const before = await camera(page);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 46, start.y + 27, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(() => cameraTravel(before.position)).toBeGreaterThan(1);
+    await expect(undo).toBeDisabled();
+    await expect(editor).toBeVisible();
+  }
+  const [inside] = await points();
+  await page.mouse.click(inside.x, inside.y);
+  await expect(undo).toHaveAccessibleName('Undo Add connector');
+  const beforeDrag = await camera(page);
+  await page.mouse.move(inside.x, inside.y);
+  await page.mouse.down();
+  await page.mouse.move(inside.x + 14, inside.y + 6, { steps: 6 });
+  await page.mouse.up();
+  await expect(undo).toHaveAccessibleName('Undo Move connector');
+  expect(await cameraTravel(beforeDrag.position)).toBeLessThan(0.00001);
+  await undo.click();
+  await expect(undo).toHaveAccessibleName('Undo Add connector');
+  // Use a connector that fits through the curved wall of this torus.
+  for (const name of ['Diameter (mm)', 'Depth (mm)']) {
+    const input = editor.getByRole('spinbutton', { name, exact: true });
+    await input.fill('1'); await input.press('Enter');
+  }
+  await expect(editor.getByRole('button', { name: 'Confirm' })).toBeEnabled();
+  await editor.getByRole('button', { name: 'Confirm' }).click();
+  await expect(panel.getByRole('button', { name: 'Connectors (1)' })).toBeVisible();
 }
