@@ -114,3 +114,51 @@ export async function cutSnapJourney(page: Page) {
   await panel.getByRole('button',{name:'Perform cut'}).click();
   await expect(objects).toHaveCount(2,{timeout:60_000});
 }
+
+export async function cutGrooveGestureJourney(page: Page) {
+  const { viewport, panel } = await openCutPrimitive(page);
+  const mode = async (name: string) => {
+    await panel.getByRole('combobox',{name:'Cut mode'}).click();
+    await page.getByRole('option',{name,exact:true}).click();
+  };
+  const evidence = () => page.evaluate(() => (window as any).__orcaE2e.cutGizmoEvidence());
+  await mode('Dovetail');
+  const depth = panel.getByRole('spinbutton',{name:'Depth (mm)',exact:true});
+  const initial = await depth.inputValue(), undo = page.getByTestId('history-undo');
+  await depth.fill('1.234'); await depth.press('Enter');
+  await mode('Planar');
+  for (let i=0; i<3; i++) await undo.click();
+  await expect(undo).toBeDisabled();
+  await mode('Dovetail'); await expect(depth).toHaveValue(initial);
+  const rect = (await viewport.locator('canvas[data-engine^="three.js"]').boundingBox())!;
+  const { center, size } = await page.evaluate(() => {
+    const p = (window as any).__orcaE2e, bounds = p.selectionBoundsWorld();
+    p.setCameraView([bounds.center[0],bounds.center[1],140],bounds.center);
+    return bounds;
+  });
+  const point = async (world: number[]) => {
+    const p = await page.evaluate(v => (window as any).__orcaE2e.projectWorldToScreen(v), world);
+    return {x:rect.x+p.x, y:rect.y+p.y};
+  };
+  await expect.poll(async () => (await evidence()).sectionLoops).toBe(1);
+  const interior = await point([center[0]+5,center[1]+4,center[2]]);
+  await page.mouse.click(interior.x,interior.y);
+  await expect(undo).toHaveAccessibleName('Undo Change cut mode');
+  const arm = Math.hypot(...size)/4;
+  for (const [radius, angle, expected] of [[0.45,34,45],[1,35,35]]) {
+    const start = await point((await evidence()).handles.z);
+    const theta = angle*Math.PI/180;
+    const end = await point([center[0]+arm*radius*Math.sin(theta),center[1]-arm*radius*Math.cos(theta),center[2]]);
+    await page.mouse.move(start.x,start.y); await page.mouse.down();
+    await page.mouse.move(end.x,end.y,{steps:8}); await page.mouse.up();
+    const r = (await evidence()).rotation;
+    expect(Math.atan2(r[1],r[0])*180/Math.PI).toBeCloseTo(expected,3);
+    await undo.click();
+  }
+  const start = await point((await evidence()).handles['move-x']);
+  await page.mouse.move(start.x,start.y); await page.mouse.down(); await page.keyboard.down('Shift');
+  await page.mouse.move(start.x+19,start.y,{steps:5}); await page.mouse.up(); await page.keyboard.up('Shift');
+  const distance = (await evidence()).center[0]-center[0];
+  expect(Math.abs(distance)).toBeGreaterThan(0);
+  expect(distance).toBeCloseTo(Math.round(distance),6);
+}

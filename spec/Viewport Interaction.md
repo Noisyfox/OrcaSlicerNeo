@@ -993,7 +993,15 @@ spacing as the clear gap plus the computed groove width.
 [Native dovetail controls](../packages/slicer-wasm/cpp/src/slic3r/GUI/Gizmos/GLGizmoCut.cpp).
 
 While the user drags the plane or edits a groove parameter, update the groove
-surface immediately. The initial depth is 16 screen pixels at entry zoom, with a 1 mm minimum. Width starts at four times depth and the clear gap starts at 10 mm. Switching modes on the same target preserves the profile. In-plane handles move the groove along local X and rotate it around the normal. A positive groove angle enables local Y translation. An invalid settled profile colors the surface red. On release or numeric confirmation, validate the layout
+surface immediately. The initial depth is 16 screen pixels at entry zoom,
+with a 1 mm minimum. Width starts at four times depth and the clear gap starts
+at 10 mm. Switching modes on the same target preserves the profile. Undoing a
+mode change restores the profile at that point in the history. In-plane
+handles move the groove along local X and rotate it around the normal. A
+positive groove angle enables local Y translation. While rotating, dragging
+into the inner snap band rounds the angle to 45° increments. The outer band
+rounds it to 5° increments. An invalid settled profile colors the surface red.
+On release or numeric confirmation, validate the layout
 and request an exact Worker preview of the mating solids for the whole array.
 Use the same plane and groove parameters for the preview and the applied cut.
 Verify a single groove, multiple grooves with a nonzero gap, and an invalid

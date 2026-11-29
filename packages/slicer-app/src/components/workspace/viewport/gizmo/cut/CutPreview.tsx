@@ -51,7 +51,8 @@ export function CutPreview({ target, pose, revision, volumes, cut }: {
   }, [cut, connectors, request, reply]);
   const contours = request && reply?.key === key && reply.result.ok ? reply.result : null;
   useLayoutEffect(() => { if (contours) cut.setSection(pose, pose.grouping, contours); }, [cut, contours, pose.center, pose.rotation, pose.grouping]);
-  const section = useMemo(() => contours && sectionLines(contours), [contours]);
+  const planar = !cut.draft?.groove;
+  const section = useMemo(() => planar && contours ? sectionLines(contours) : null, [contours, planar]);
   useEffect(() => () => section?.dispose(), [section]);
   const material = useMemo(() => new ShaderMaterial({
     uniforms: { center: { value: new Vector3() }, normal: { value: new Vector3() } },
@@ -64,6 +65,7 @@ export function CutPreview({ target, pose, revision, volumes, cut }: {
     material.uniforms.normal.value.copy(normalOf(pose));
   }, [pose, material]);
   useEffect(() => () => material.dispose(), [material]);
+  if (!planar) return null;
   return <>
     <CutConnectorViewport cut={cut} section={contours} snapPositions={reply?.request.snapProfile === snapProfile ? contours?.snapPositions : undefined}/>
     {!cut.editor && volumes.map(v => <mesh key={v.buffer.volumeId} geometry={v.geometry} material={material} dispose={null}

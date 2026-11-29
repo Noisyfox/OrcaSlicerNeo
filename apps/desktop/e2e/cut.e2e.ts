@@ -1,4 +1,4 @@
-import { cutConnectorSelectionJourney, cutPlacementJourney, cutSnapJourney } from './cut-parity-journey';
+import { cutConnectorSelectionJourney, cutGrooveGestureJourney, cutPlacementJourney, cutSnapJourney } from './cut-parity-journey';
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
 import { stat } from 'node:fs/promises';
@@ -77,4 +77,8 @@ test('connector presets, multi-selection, rectangular selection and right-click 
 
 test('Snap preview matches its editable profile and invalid layouts can be confirmed', async ({}, info) => {
   await runCutJourney(info, cutSnapJourney);
+});
+
+test('dovetail snaps in both rotation bands and restores mode history', async ({}, info) => {
+  await runCutJourney(info, cutGrooveGestureJourney);
 });

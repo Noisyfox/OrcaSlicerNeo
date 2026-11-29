@@ -9,7 +9,7 @@ import type { GLVolume } from '../../GLVolume';
 import { matrixFromTransform } from '../../transformDeltaMath';
 
 export type CutPose = Pick<CutRequest, 'center' | 'rotation'>;
-type Draft = CutPose & Pick<CutRequest, 'upper' | 'lower' | 'asParts' | 'grouping' | 'connectors' | 'groove' | 'snapProfile'>;
+type Draft = CutPose & Pick<CutRequest, 'upper' | 'lower' | 'asParts' | 'grouping' | 'connectors' | 'groove' | 'snapProfile'> & { inactiveGroove?: CutGroove };
 type ConnectorSettings = Omit<CutConnector, 'position'>;
 const defaultConnector: ConnectorSettings = {
   type: 'plug', shape: 'circle', style: 'prism', diameter: 2.5, depth: 3, diameterTolerance: 0, depthTolerance: 0.1, angle: 0,
@@ -96,7 +96,6 @@ export class CutSession {
   draft: Draft | null = null;
   revision: number | null = null;
   grooveDepth = 1;
-  savedGroove?: CutGroove;
   busy = false;
   private grooveReply: { key: string; error?: string } | null = null;
   get gestureActive() { return this.start !== null; }
@@ -243,25 +242,23 @@ export class CutSession {
   }
   private history = new CutEditHistory<Draft>();
   private start: CutCheckpoint<Draft> | null = null;
-  private remembered: { signature: string; pose: CutPose; connectors?: CutConnector[]; snapProfile?: Draft['snapProfile']; groove?: CutGroove } | null = null;
+  private remembered: { signature: string; settings: Pick<Draft, 'center' | 'rotation' | 'connectors' | 'snapProfile' | 'groove' | 'inactiveGroove'> } | null = null;
   constructor(private readonly emit: () => void) {}
 
   open(target: CutTarget, revision: number | null) {
     this.sectionReply = null; this.pieceSides = null;
-    if (this.remembered?.signature !== target.signature) this.savedGroove = undefined;
     this.target = target;
     this.revision = revision;
     const saved = this.remembered?.signature === target.signature ? this.remembered : null;
     this.connectorVisit = null; this.validation = null; this.grooveReply = null;
-    this.draft = { ...(saved?.pose ?? target.initial), snapProfile: saved?.snapProfile, groove: saved?.groove,
-      connectors: saved?.connectors, upper: 'place', lower: 'keep', asParts: false };
+    this.draft = { ...(saved?.settings ?? target.initial), upper: 'place', lower: 'keep', asParts: false };
     this.history = new CutEditHistory(); this.start = null;
     this.notify();
   }
   close(remember = true) {
     if (!this.target || !this.draft) return;
-    const { center, rotation, connectors, groove, snapProfile } = this.start?.state ?? this.draft;
-    this.remembered = remember ? { signature: this.target.signature, pose: { center, rotation }, connectors, groove, snapProfile } : null;
+    const { center, rotation, connectors, groove, inactiveGroove, snapProfile } = this.start?.state ?? this.draft;
+    this.remembered = remember ? { signature: this.target.signature, settings: { center, rotation, connectors, groove, inactiveGroove, snapProfile } } : null;
     this.connectorVisit = null; this.validation = null; this.grooveReply = null;
     this.target = null; this.draft = null; this.start = null;
     this.history = new CutEditHistory();
@@ -304,7 +301,6 @@ export class CutSession {
     if (!this.start) this.history.record(checkpoint(this.draft, label));
     if (next.groove !== this.draft.groove || next.center !== this.draft.center || next.rotation !== this.draft.rotation)
       this.grooveReply = null;
-    if (this.draft.groove || next.groove) this.savedGroove = next.groove ?? this.draft.groove;
     this.draft = next;
     this.notify();
   }
