@@ -95,6 +95,11 @@ export function CutPanel({ scene }: { scene: SceneInteractionController }) {
         onClick={() => void perform('ask')}>Perform cut</Button>
         <Button size="sm" variant="outline" onClick={() => { cut.close(false); scene.closeGizmo(); }}>Cancel</Button></div>
     </fieldset>
+    <div className="space-y-1 text-xs text-muted-foreground">
+      <p>Shift-click a vertex to snap the plane. Shift-drag to draw a cut line.</p>
+      <p>↑ / ↓ move the plane 1 mm along its normal. Hold Shift after starting a move to use 1 mm steps.</p>
+      <p>{!draft.groove && !draft.asParts && 'Right-click a piece to switch sides. '}Escape cancels Cut.</p>
+    </div>
     {error && <p role="alert" className="text-destructive">{error}</p>}
     <Dialog open={repair}><DialogContent initialFocus={repairButton} onKeyDown={event => event.stopPropagation()}>
       <DialogHeader>

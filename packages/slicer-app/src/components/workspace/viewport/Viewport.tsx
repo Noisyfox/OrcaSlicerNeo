@@ -223,10 +223,6 @@ export function Viewport({ activeTab, glVolumes, toolpath, projectionStatus = 'n
     if (previewTab || !measure) return;
     const onMeasureKey = (event: KeyboardEvent) => {
       if (sceneInteraction.gizmo !== 'measure' || measureScaleRequest || painting?.active || useSetupWizardStore.getState().active) return;
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a' && sceneInteraction.cut.editor
-          && viewportRef.current?.contains(document.activeElement)) {
-        event.preventDefault(); sceneInteraction.cut.selectConnectors(sceneInteraction.cut.editor.items.map((_, i) => i)); return;
-      }
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]') || document.querySelector('[role="dialog"]')) return;
@@ -253,6 +249,13 @@ export function Viewport({ activeTab, glVolumes, toolpath, projectionStatus = 'n
       if (measureScaleRequest) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (sceneInteraction.gizmo === 'cut' && sceneInteraction.cut.editor && !event.defaultPrevented &&
+          (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'a' &&
+          document.activeElement === viewportRef.current) {
+        event.preventDefault();
+        sceneInteraction.cut.selectConnectors(sceneInteraction.cut.editor.items.map((_, i) => i));
+        return;
+      }
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (useLayerHeight.getState().busy) return;
       const key = event.key.toLowerCase();

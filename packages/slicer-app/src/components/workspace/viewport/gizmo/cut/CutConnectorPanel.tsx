@@ -38,7 +38,6 @@ export function CutConnectorPanel({ cut }: { cut: CutSession }) {
   const selection = selected.length ? selected.map(index => items[index]) : [template];
   return <section aria-label="Cut connectors" data-testid="cut-connectors" className="space-y-2 text-sm">
     <h2 className="text-module font-semibold">Connectors</h2>
-    <p className="text-muted-foreground">Click inside the cut section to add a connector. Drag a connector to move it, or drag elsewhere to rotate the view.</p>
     {selected.length > 1 && <p>{selected.length} connectors selected</p>}
     {items.length > 0 && <CutSelect label="Connector" value={selected.at(-1) ?? -1} onChange={index => cut.selectConnectors([index])}
         choices={items.map((connector, index) => ({ value: index, label: `${index + 1} · ${choice(connector.type).label}` }))} />}
@@ -65,5 +64,10 @@ export function CutConnectorPanel({ cut }: { cut: CutSession }) {
     {!!cut.invalidConnectors?.length && <p role="alert" className="text-destructive">Outside the usable section or overlapping: {cut.invalidConnectors.map(i => i+1).join(', ')}</p>}
     <div className="flex gap-2"><Button size="sm" onClick={() => cut.endConnectorEdit(true)}>Confirm</Button>
       <Button size="sm" variant="outline" onClick={() => cut.endConnectorEdit(false)}>Cancel</Button></div>
+    <div className="space-y-1 text-xs text-muted-foreground">
+      <p>Click inside the section to place a connector. Drag a connector to move it or drag elsewhere to orbit.</p>
+      <p>Shift-click or Shift-drag to add to the selection. Alt-click or Alt-drag to deselect. Ctrl/Cmd+A selects all.</p>
+      <p>Right-click a connector to remove it. Delete or Backspace removes the selection. Escape cancels connector edits.</p>
+    </div>
   </section>;
 }

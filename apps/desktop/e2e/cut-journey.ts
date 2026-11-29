@@ -33,6 +33,8 @@ export async function cutDraftJourney(page: Page) {
   await panel.getByRole('combobox', { name: 'Side A' }).click();
   await page.getByRole('option', { name: 'Discard', exact: true }).click();
   await panel.getByRole('checkbox', { name: 'Cut to parts' }).check();
+  await expect(panel.getByText(/Shift-click a vertex to snap the plane/)).toBeVisible();
+  await expect(panel.getByText(/Escape cancels Cut/)).not.toContainText('Right-click');
   await expect(panel.getByRole('combobox', { name: /^Side / })).toHaveCount(0);
   await page.getByTestId('gizmo-btn-move').click(); await page.getByTestId('gizmo-btn-cut').click();
   await expect(height).toHaveValue('9');

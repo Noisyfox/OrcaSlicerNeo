@@ -45,6 +45,10 @@ export async function cutConnectorSelectionJourney(page: Page) {
   const { viewport, panel } = await openCutPrimitive(page);
   await panel.getByRole('button', { name: 'Connectors' }).click();
   const editor = page.getByTestId('cut-connectors');
+  await expect(editor.getByText(/Ctrl\/Cmd\+A selects all/)).toBeVisible();
+  const shortcuts = editor.getByText(/Escape cancels connector edits/);
+  await shortcuts.scrollIntoViewIfNeeded();
+  await expect(shortcuts).toBeInViewport();
   const diameter = editor.getByRole('spinbutton', { name: 'Diameter (mm)', exact: true });
   await expect(diameter).toHaveValue('2.5');
   await expect(editor.getByRole('spinbutton',{name:'Diameter tolerance (mm)'})).toHaveValue('0');
@@ -78,7 +82,12 @@ export async function cutConnectorSelectionJourney(page: Page) {
   await expect(page.getByRole('menu')).toHaveCount(0);
   await page.getByTestId('history-undo').click();
   expect((await items()).length).toBe(3);
-  await viewport.focus(); await page.keyboard.press('Control+a'); await page.keyboard.press('Delete');
+  await click(0);
+  await expect(editor.getByText('3 connectors selected')).toHaveCount(0);
+  await viewport.focus();
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+a' : 'Control+a');
+  await expect(editor.getByText('3 connectors selected')).toBeVisible();
+  await page.keyboard.press('Delete');
   await expect.poll(async () => (await items()).length).toBe(0);
 }
 
@@ -123,7 +132,12 @@ export async function cutGrooveGestureJourney(page: Page) {
     await page.getByRole('option',{name,exact:true}).click();
   };
   const evidence = () => page.evaluate(() => (window as any).__orcaE2e.cutGizmoEvidence());
+  const shortcuts = panel.getByText(/Escape cancels Cut/);
+  await expect(shortcuts).toContainText('Right-click a piece to switch sides');
   await mode('Dovetail');
+  await shortcuts.scrollIntoViewIfNeeded();
+  await expect(shortcuts).toBeInViewport();
+  await expect(shortcuts).not.toContainText('Right-click');
   const depth = panel.getByRole('spinbutton',{name:'Depth (mm)',exact:true});
   const initial = await depth.inputValue(), undo = page.getByTestId('history-undo');
   await depth.fill('1.234'); await depth.press('Enter');
