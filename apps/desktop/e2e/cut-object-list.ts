@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { history } from './arrangement-journey';
 import { openCutPrimitive } from './cut-journey';
 
 export async function cutObjectListJourney(page: Page) {
@@ -29,4 +30,38 @@ export async function cutObjectListJourney(page: Page) {
     const selected = await page.evaluate(() => (window as any).__orcaE2e.modelSelectionIdentities());
     expect(selected.map((v: { objectId: number }) => v.objectId)).toEqual([objectId, objectId]);
   }
+
+  const before = await history(page);
+  const meshes = () => page.evaluate(() => (window as any).__orcaE2e.meshBooleanMeshes());
+  const geometry = await meshes();
+  await groups.first().click({ button: 'right' });
+  const invalidate = page.getByRole('menuitem', { name: 'Invalidate cut info', exact: true });
+  await invalidate.click();
+  const parts = objects.locator('[data-testid^="part-"]');
+  await expect(groups).toHaveCount(0);
+  await expect(parts).toHaveCount(6); // Both solids and the two connector holes on each.
+  await expect(objects).toHaveCount(4);
+  await expect.poll(async () => (await history(page)).undoEntries.length).toBe(before.undoEntries.length + 1);
+  expect((await history(page)).undoEntries.filter(entry => entry.label === 'Invalidate cut info')).toHaveLength(1);
+  expect(await meshes()).toEqual(geometry);
+  await page.getByTestId('history-undo').click();
+  await expect(groups).toHaveCount(2);
+  await expect(parts).toHaveCount(0);
+  await page.getByTestId('history-redo').click();
+  await expect(groups).toHaveCount(0);
+  await expect(parts).toHaveCount(6);
+  expect(await meshes()).toEqual(geometry);
+
+  // The detached pins share the cut family even though they never had a group row.
+  await page.getByTestId('history-undo').click();
+  await expect(groups).toHaveCount(2);
+  const pins = objects.filter({ hasNot: page.getByRole('button', { name: 'Cut connectors', exact: true }) });
+  await expect(pins).toHaveCount(2);
+  const pin = page.getByTestId((await pins.first().getAttribute('data-testid'))!);
+  await pin.getByRole('button').first().click({ button: 'right' });
+  await invalidate.click();
+  await expect(groups).toHaveCount(0);
+  await pin.getByRole('button').first().click({ button: 'right' });
+  await expect(page.getByTestId('objectlist-ctx-menu')).toBeVisible();
+  await expect(invalidate).toHaveCount(0);
 }

@@ -95,6 +95,6 @@ for (const variant of ['Plug prism', 'Plug frustum', 'Dowel', 'Snap'] as const) 
   });
 }
 
-test('cut object list groups the connector volumes on both halves', async ({}, info) => {
+test('cut object list groups connectors and invalidates the complete cut family in one undo step', async ({}, info) => {
   await runCutJourney(info, cutObjectListJourney);
 });

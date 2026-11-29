@@ -89,7 +89,10 @@ A cut object containing connector volumes and more than one volume opens with
 one **Cut connectors** row. Selecting it selects those volumes in the active
 instance. Ordinary parts use their native indices. A lone ordinary solid is
 represented by the object row, and a detached single-volume dowel stays a
-separate object.
+separate object. **Invalidate cut info** on a result object or its connector
+row clears the native cut identity and connector flags for every matching
+result, including detached pins. Former connectors then appear as ordinary
+parts with their existing volume types. The operation is one project Undo step.
 
 The tree is:
 

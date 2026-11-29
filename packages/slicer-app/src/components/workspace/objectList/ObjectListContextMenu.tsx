@@ -23,7 +23,7 @@ import {
   splitObjectToObjectsInList,
   splitVolumeToPartsInList,
 } from './structuralActions';
-import { assignFilamentInList, changePartTypeInList, setObjectPrintableInList, setInstancePrintableInList, setObjectsAutoDropInList } from './actions';
+import { assignFilamentInList, changePartTypeInList, invalidateCutInfoInList, setObjectPrintableInList, setInstancePrintableInList, setObjectsAutoDropInList } from './actions';
 import { selectedAutoDropObjects } from './autoDrop';
 import { useFilamentSessionStore } from '@/stores/useFilamentSessionStore';
 import { ADD_VOLUME_MENUS, addVolumeAnchor, addVolumeInList } from './addVolumeActions';
@@ -34,6 +34,7 @@ import { FilamentChoiceContent, filamentSlotChoice } from '../FilamentSwatch';
 
 export type ObjectListCtxTarget =
   | { kind: 'list' }
+  | { kind: 'connectors'; object: ModelObjectStructure }
   | { kind: 'ranges'; object: ModelObjectStructure; rows: HeightRangeRow[] }
   | { kind: 'object'; object: ModelObjectStructure }
   | { kind: 'part'; object: ModelObjectStructure; volume: ModelVolumeStructure }
@@ -159,6 +160,9 @@ export function ObjectListContextMenu({ target, onClose, onRename, showRename = 
   )) : [];
 
   const items: ReactNode[] = [];
+  if ((target.kind === 'connectors' || (target.kind === 'object' && selectedObjectIds.length <= 1)) && target.object.isCut)
+    items.push(<MenuItem key="invalidate-cut" label="Invalidate cut info" testid="objectlist-invalidate-cut"
+      onClick={() => act(invalidateCutInfoInList(runtime, target.object.id, sceneInteraction))} />);
   if (target.kind === 'list') {
     if (assembleItem) items.push(assembleItem);
   } else if (target.kind === 'ranges') {

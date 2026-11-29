@@ -1708,6 +1708,27 @@ EMSCRIPTEN_KEEPALIVE const char* orc_get_model_structure() {
 // cannot silently target the wrong entity — see spec/ObjectList-and-Parts.md §7.
 // -------------------------------------------------------------------------
 
+EMSCRIPTEN_KEEPALIVE const char* orc_invalidate_cut_info(double object_id) {
+    try {
+        const auto id = to_object_id(object_id);
+        ModelObject* object = id ? find_object_by_id(*id) : nullptr;
+        if (!object) return error_json("object not found");
+        if (!object->is_cut()) return error_json("object has no cut information");
+
+        // Copy the complete identity before invalidating any member, including
+        // the selected object itself. Re-cuts may share an ID but differ in checksum.
+        const CutObjectBase family = object->cut_id;
+        for (ModelObject* member : state().model.objects)
+            if (member->cut_id.is_equal(family))
+                member->invalidate_cut();
+        return dup_json(json{{"ok", true}}.dump());
+    } catch (const std::exception& e) {
+        return error_json(e.what());
+    } catch (...) {
+        return error_json("unknown C++ exception");
+    }
+}
+
 EMSCRIPTEN_KEEPALIVE const char* orc_rename_object(double object_id, const char* name_cstr) {
     try {
         const auto id = to_object_id(object_id);

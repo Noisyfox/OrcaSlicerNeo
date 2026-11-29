@@ -438,6 +438,14 @@ export function ObjectList({ sceneInteraction }: { sceneInteraction: SceneIntera
           {!collapsedGroups[group.key] && group.objects.map((obj) => {
         const objectSelected = projection.objectIds.has(obj.id);
         const { parts, connectors } = objectTreeVolumes(obj);
+        function selectConnectors() {
+          if (!sceneInteraction) return;
+          useObjectListStore.getState().selectRanges(null);
+          setLastSelectedKey(null);
+          setHighlightLevel(obj.index, 'part');
+          const instance = obj.instances[sceneInteraction.getSelectionInstanceAnchor(obj.index)];
+          if (instance) sceneInteraction.selectVolumeIds(connectors.map(v => `${obj.id}:${v.id}:${instance.id}`));
+        }
         const hasExpandable = obj.volumes.length > 1 || obj.instanceCount > 1 || !!obj.heightRanges?.length;
         const isExpanded = hasExpandable && !!expanded[obj.id];
         const renamingObject = renaming?.kind === 'object' && renaming.id === obj.id;
@@ -468,7 +476,7 @@ export function ObjectList({ sceneInteraction }: { sceneInteraction: SceneIntera
             }}
             onContextMenu={(e) => {
               const target = e.target as Element;
-              if (target.closest('[data-height-range-tree], [data-testid^="part-"], [data-testid^="instances-select-"], [data-testid^="instance-"]')) return;
+              if (target.closest('[data-cut-connectors], [data-height-range-tree], [data-testid^="part-"], [data-testid^="instances-select-"], [data-testid^="instance-"]')) return;
               const row = flatRows.find((r) => r.key === `obj:${obj.index}`);
               if (row) handleRowContextMenu(e, row, { kind: 'object', object: obj });
             }}
@@ -606,13 +614,11 @@ export function ObjectList({ sceneInteraction }: { sceneInteraction: SceneIntera
                 {connectors.length > 0 && <Button variant="ghost" size="xs"
                   className="object-list-row w-full justify-start pl-1" data-testid={`cut-connectors-${obj.id}`}
                   data-state={rangeOwner !== obj.id && connectors.some(v => projection.volumeIds.has(v.id)) ? 'selected' : 'idle'}
-                  onClick={() => {
-                    if (!sceneInteraction) return;
-                    useObjectListStore.getState().selectRanges(null);
-                    setLastSelectedKey(null);
-                    setHighlightLevel(obj.index, 'part');
-                    const instance = obj.instances[sceneInteraction.getSelectionInstanceAnchor(obj.index)];
-                    if (instance) sceneInteraction.selectVolumeIds(connectors.map(v => `${obj.id}:${v.id}:${instance.id}`));
+                  data-cut-connectors
+                  onClick={selectConnectors}
+                  onContextMenu={event => {
+                    selectConnectors();
+                    openContextMenu(event, { kind: 'connectors', object: obj });
                   }}>
                   <Puzzle className="size-3.5 text-muted-foreground" />Cut connectors
                 </Button>}

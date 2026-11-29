@@ -407,7 +407,7 @@ bool height_ranges_unchanged(const ModelObject& before, const ModelObject& after
 bool renderer_object_unchanged(const ModelObject& before, const ModelObject& after)
 {
     if (before.id() != after.id() || before.name != after.name || before.printable != after.printable ||
-        before.auto_drop != after.auto_drop ||
+        before.auto_drop != after.auto_drop || before.is_cut() != after.is_cut() ||
         before.volumes.size() != after.volumes.size() || before.instances.size() != after.instances.size())
         return false;
     // Retained objects also reuse their Object List rows, including their edit revisions.
@@ -416,6 +416,9 @@ bool renderer_object_unchanged(const ModelObject& before, const ModelObject& aft
     for (std::size_t i = 0; i < before.volumes.size(); ++i) {
         const auto& left = *before.volumes[i];
         const auto& right = *after.volumes[i];
+        if (before.is_cut() && (left.is_cut_connector() != right.is_cut_connector() ||
+            (left.is_cut_connector() && left.cut_info.connector_type != right.cut_info.connector_type)))
+            return false;
         if (left.id() != right.id() || left.name != right.name || left.type() != right.type() ||
             left.get_mesh_shared_ptr() != right.get_mesh_shared_ptr() || left.extruder_id() != right.extruder_id() ||
             !left.mmu_segmentation_facets.equals(right.mmu_segmentation_facets))

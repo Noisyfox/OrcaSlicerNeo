@@ -131,6 +131,25 @@ describe.skipIf(!artifact)('Cut on a real Worker protocol and WASM module', () =
       expect(new Set(checksums).size).toBe(1);
       expect(checksums[0]).toBe(Number(xml.match(/check_sum="(\d+)"/)[1])+1);
     }
+    const cutObjects = (await client.getModelStructure()).objects;
+    const target = cutObjects.find(o => o.volumes.some(v => v.cutConnector));
+    expect(target).toBeDefined();
+    const edit = await client.runProjectHistoryTransaction('Invalidate cut info', 'project', context,
+      () => client.invalidateCutInfo(target.id), context);
+    expect(edit.result).toMatchObject({ ok: true });
+    const released = (await client.getModelStructure()).objects;
+    expect(released.map(o => o.id)).toEqual(cutObjects.map(o => o.id));
+    expect(released.every(o => !o.isCut && !o.standaloneDowel && o.volumes.every(v => !v.cutConnector))).toBe(true);
+    const undo = await client.undoHistory();
+    expect(undo.ok).toBe(true);
+    expect(undo.sceneDelta.retainedRendererObjectIds).toEqual([]);
+    expect((await client.getModelStructure()).objects).toEqual(cutObjects);
+    expect((await client.redoHistory()).ok).toBe(true);
+    expect((await client.getModelStructure()).objects).toEqual(released);
+    expect(await client.loadProject((await client.exportProject()).bytes)).toMatchObject({ ok: true });
+    const reopened = (await client.getModelStructure()).objects;
+    expect(reopened.every(o => !o.isCut && o.volumes.every(v => !v.cutConnector))).toBe(true);
+    expect(reopened.map(o => o.volumes.map(v => v.type))).toEqual(released.map(o => o.volumes.map(v => v.type)));
   }, 120_000);
   it.skipIf(!process.env.ORCA_CUT_INTERCHANGE_IN)('opens the desktop Orca re-export with its detached pin and group', async () => {
     expect(await client.loadProject(await readFile(process.env.ORCA_CUT_INTERCHANGE_IN))).toMatchObject({ ok:true, objects:3 });

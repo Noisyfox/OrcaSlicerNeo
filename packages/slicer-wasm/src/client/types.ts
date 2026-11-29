@@ -2046,6 +2046,7 @@ export interface SlicerClient extends LayerHeightApi, PaintingApi, MeasureApi, S
   /** Remove a specific instance from an object by stable ID. */
   removeInstance(objectId: number, instanceId: number): Promise<RemoveInstanceResult>;
   /** Rename an object by its stable ObjectID. */
+  invalidateCutInfo(objectId: number): Promise<MutationResult>;
   renameObject(objectId: number, name: string): Promise<MutationResult>;
   /** Rename a specific part (volume) by its stable ObjectID. */
   renameVolume(volumeId: number, name: string): Promise<MutationResult>;

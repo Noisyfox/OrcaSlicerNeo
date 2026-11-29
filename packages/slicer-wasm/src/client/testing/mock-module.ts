@@ -527,7 +527,7 @@ export function createMockModule(opts: MockModuleOptions = {}): MockModule {
   let nextObjectId = 1000;
   let nextVolumeId = 2000;
   let nextInstanceId = 3000;
-  let objectMeta: Array<{ id: number; name: string; printable: boolean; autoDrop: boolean; isCut: boolean; primitive?: string; heightRanges?: HeightRangeRow[] }> = [];
+  let objectMeta: Array<{ id: number; name: string; printable: boolean; autoDrop: boolean; cutFamily?: number; primitive?: string; heightRanges?: HeightRangeRow[] }> = [];
   let volumeMeta: Array<Array<{ id: number; name: string; type: VolumeType; isSplittable: boolean; primitive?: string; paintState?: number }>> = [];
   let instanceMeta: Array<Array<{ id: number; printable: boolean }>> = [];
   let modelLoaded = false;
@@ -566,7 +566,7 @@ export function createMockModule(opts: MockModuleOptions = {}): MockModule {
     modelLoaded: boolean;
     objectTransforms: Array<Array<ReturnType<typeof identityTransform>>>;
     objectVolumeTransforms: Array<Array<ReturnType<typeof identityTransform>>>;
-    objectMeta: Array<{ id: number; name: string; printable: boolean; autoDrop: boolean; isCut: boolean; primitive?: string; heightRanges?: HeightRangeRow[] }>;
+    objectMeta: Array<{ id: number; name: string; printable: boolean; autoDrop: boolean; cutFamily?: number; primitive?: string; heightRanges?: HeightRangeRow[] }>;
     volumeMeta: Array<Array<{ id: number; name: string; type: VolumeType; isSplittable: boolean; primitive?: string; paintState?: number }>>;
     instanceMeta: Array<Array<{ id: number; printable: boolean }>>;
     objectPlateIds: string[];
@@ -2164,7 +2164,7 @@ export function createMockModule(opts: MockModuleOptions = {}): MockModule {
       name: objectMeta[oi].name,
       printable: objectMeta[oi].printable,
       autoDrop: objectMeta[oi].autoDrop,
-      isCut: objectMeta[oi].isCut,
+      isCut: objectMeta[oi].cutFamily !== undefined,
       instanceCount: instanceMeta[oi].length,
       ...(objectMeta[oi].heightRanges?.length ? { heightRanges: objectMeta[oi].heightRanges } : {}),
       volumes: volumeMeta[oi].map((v, vi) => ({
@@ -2318,7 +2318,8 @@ export function createMockModule(opts: MockModuleOptions = {}): MockModule {
     objectTransforms.push(createObjectTransforms(plateOrigins[currentPlateIndex]?.slice(0, 2) as [number, number] ?? [0, 0]));
     objectVolumeTransforms.push(createObjectVolumeTransforms());
     objectPlateIds.push(currentPlateId);
-    objectMeta.push({ id: nextObjectId++, name, printable: true, autoDrop: true, isCut: opts.cutObject === true });
+    const id = nextObjectId++;
+    objectMeta.push({ id, name, printable: true, autoDrop: true, cutFamily: opts.cutObject ? id : undefined });
     volumeMeta.push(Array.from({ length: volumeCount }, (_, vi) => ({
       id: nextVolumeId++, name: `Part ${vi + 1}`,
       type: 'model_part' as VolumeType, isSplittable: vi === 0,
@@ -3530,7 +3531,7 @@ export function createMockModule(opts: MockModuleOptions = {}): MockModule {
       objectTransforms.push(createObjectTransforms(plateOrigins[currentPlateIndex]?.slice(0, 2) as [number, number] ?? [0, 0]));
       objectVolumeTransforms.push([identityTransform()]);
       objectPlateIds.push(currentPlateId);
-      objectMeta.push({ id: nextObjectId++, name: shapeName, printable: true, autoDrop: true, isCut: false, primitive: type });
+      objectMeta.push({ id: nextObjectId++, name: shapeName, printable: true, autoDrop: true, primitive: type });
       volumeMeta.push([{ id: nextVolumeId++, name: shapeName, type: 'model_part' as VolumeType, isSplittable: false }]);
       instanceMeta.push(Array.from({ length: instanceCount }, (_, ii) => ({
         id: nextInstanceId++,
@@ -3648,7 +3649,7 @@ export function createMockModule(opts: MockModuleOptions = {}): MockModule {
         const sourceVolumeIds = volumeMeta[oi].map((volume) => String(volume.id));
         objectTransforms.push(JSON.parse(JSON.stringify(objectTransforms[oi])));
         objectVolumeTransforms.push(JSON.parse(JSON.stringify(objectVolumeTransforms[oi])));
-        objectMeta.push({ id: nextObjectId++, name: objectMeta[oi].name, printable: objectMeta[oi].printable, autoDrop: objectMeta[oi].autoDrop, isCut: objectMeta[oi].isCut, primitive: objectMeta[oi].primitive });
+        objectMeta.push({ id: nextObjectId++, name: objectMeta[oi].name, printable: objectMeta[oi].printable, autoDrop: objectMeta[oi].autoDrop, cutFamily: objectMeta[oi].cutFamily, primitive: objectMeta[oi].primitive });
         const clonedObjectId = objectMeta[objectMeta.length - 1].id;
         if (nativeScopedConfig.objects[sourceObjectId])
           nativeScopedConfig.objects[String(clonedObjectId)] = clone(nativeScopedConfig.objects[sourceObjectId]);
@@ -3783,7 +3784,7 @@ export function createMockModule(opts: MockModuleOptions = {}): MockModule {
         objectTransforms.push(JSON.parse(JSON.stringify(objectTransforms[oi])));
         objectVolumeTransforms.push([JSON.parse(JSON.stringify(objectVolumeTransforms[oi][sourceVolumeIndex]))]);
         objectMeta.push({ id: nextObjectId++, name: `${objectMeta[oi].name}_${p + 1}`, printable: objectMeta[oi].printable,
-          autoDrop: objectMeta[oi].autoDrop && disableAutoDrop === 0, isCut: objectMeta[oi].isCut, primitive: objectMeta[oi].primitive });
+          autoDrop: objectMeta[oi].autoDrop && disableAutoDrop === 0, cutFamily: objectMeta[oi].cutFamily, primitive: objectMeta[oi].primitive });
         const newObjectId = objectMeta[objectMeta.length - 1].id;
         // ModelObject::split() starts each derived object's config from the
         // source object and applies the source volume config over it. The
@@ -3834,7 +3835,7 @@ export function createMockModule(opts: MockModuleOptions = {}): MockModule {
         const oi = objectMeta.findIndex(object => object.id === target.objectId);
         if (oi < 0) return { error: 'object not found' };
         if (selections.has(oi)) return { error: 'duplicate assembly object' };
-        if (objectMeta[oi].isCut) return { error: 'cut objects cannot be assembled' };
+        if (objectMeta[oi].cutFamily !== undefined) return { error: 'cut objects cannot be assembled' };
         if (!target.instanceIds.length || new Set(target.instanceIds).size !== target.instanceIds.length)
           return { error: 'invalid or duplicate assembly instance ids' };
         const indices: number[] = [];
@@ -3882,7 +3883,7 @@ export function createMockModule(opts: MockModuleOptions = {}): MockModule {
       nativeScopedConfig.objects[String(newObjectId)] = mergedConfig;
       objectTransforms.push([identityTransform()]);
       objectVolumeTransforms.push(newVolTransforms);
-      objectMeta.push({ id: newObjectId, name: newName, printable, isCut: false,
+      objectMeta.push({ id: newObjectId, name: newName, printable,
         autoDrop: srcIdxs.every((oi) => objectMeta[oi].autoDrop) });
       volumeMeta.push(newVolumes);
       instanceMeta.push([{ id: nextInstanceId++, printable }]);
@@ -3930,7 +3931,7 @@ export function createMockModule(opts: MockModuleOptions = {}): MockModule {
         const srcInst = instanceMeta[oi][ii];
         objectTransforms.push([JSON.parse(JSON.stringify(objectTransforms[oi][ii]))]);
         objectVolumeTransforms.push(JSON.parse(JSON.stringify(objectVolumeTransforms[oi])));
-        objectMeta.push({ id: nextObjectId++, name: objectMeta[oi].name, printable: objectMeta[oi].printable, autoDrop: objectMeta[oi].autoDrop, isCut: objectMeta[oi].isCut, primitive: objectMeta[oi].primitive });
+        objectMeta.push({ id: nextObjectId++, name: objectMeta[oi].name, printable: objectMeta[oi].printable, autoDrop: objectMeta[oi].autoDrop, cutFamily: objectMeta[oi].cutFamily, primitive: objectMeta[oi].primitive });
         const separatedVolumes = volumeMeta[oi].map((v) => ({ ...v, id: nextVolumeId++ }));
         volumeMeta.push(separatedVolumes);
         separatedVolumes.forEach((volume, volumeIndex) => {
@@ -4090,6 +4091,15 @@ export function createMockModule(opts: MockModuleOptions = {}): MockModule {
         ok: true,
         objects: buildStructure(),
       };
+    },
+    orc_invalidate_cut_info(objectId: number) {
+      const target = objectMeta.find(obj => obj.id === objectId);
+      if (!target) return { ok: false, error: 'object not found' };
+      const family = target.cutFamily;
+      if (family === undefined) return { ok: false, error: 'object has no cut information' };
+      for (const obj of objectMeta)
+        if (obj.cutFamily === family) delete obj.cutFamily;
+      return { ok: true };
     },
     orc_rename_object(objectId: number, name: string) {
       const oi = objectMeta.findIndex((o) => o.id === objectId);
@@ -4599,6 +4609,7 @@ export function createMockModule(opts: MockModuleOptions = {}): MockModule {
     orc_instances_to_separate_objects: { ret: 'number', args: ['number', 'string'] },
     orc_add_instance: { ret: 'number', args: ['number'] },
     orc_remove_instance: { ret: 'number', args: ['number', 'number'] },
+    orc_invalidate_cut_info: { ret: 'number', args: ['number'] },
     orc_rename_object: { ret: 'number', args: ['number', 'string'] },
     orc_rename_volume: { ret: 'number', args: ['number', 'string'] },
     orc_edit_height_ranges: { ret: 'number', args: ['string'] },

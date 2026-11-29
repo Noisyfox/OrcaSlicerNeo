@@ -84,7 +84,7 @@ const restrictedWhileSerialSlicing = new Set([
   'deleteVolumes', 'cloneObjects', 'reorderObjects', 'reorderVolumes',
   'getCutPieces', 'getCutSection', 'applyCut', 'splitVolumeToParts', 'previewSplitObject', 'splitObjectToObjects', 'mergeObjectsToMultipart', 'meshBoolean',
   'separateInstances', 'addInstance', 'removeInstance', 'renameObject',
-  'renameVolume', 'setVolumeType', 'editHeightRanges', 'editLayerHeight',
+  'invalidateCutInfo', 'renameVolume', 'setVolumeType', 'editHeightRanges', 'editLayerHeight',
   ...layerHeightReads, 'finishLayerHeightStroke', 'setObjectPrintable', 'setObjectsAutoDrop', 'setInstancePrintable',
   'slice', 'slicePlate', 'exportGcodePlate', 'describePrintPlate', 'exportPrintPlate', 'exportProject', 'cancel',
 ]);

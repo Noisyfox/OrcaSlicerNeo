@@ -3401,6 +3401,11 @@ export function createClient(
                       [objectId, instanceId]));
     },
 
+    async invalidateCutInfo(objectId: number): Promise<MutationResult> {
+      const m = await module();
+      return callJson(m, 'orc_invalidate_cut_info', ['number'], [objectId]) as MutationResult;
+    },
+
     async renameObject(objectId: number, name: string): Promise<MutationResult> {
       const m = await module();
       return callJson(m, 'orc_rename_object', ['number', 'string'],
