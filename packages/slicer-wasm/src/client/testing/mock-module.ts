@@ -473,8 +473,7 @@ export function createMockModule(opts: MockModuleOptions = {}): MockModule {
           { value: 'Supertack Plate', label: 'Cool Plate (SuperTack)' },
         ],
       },
-      printable_area: presetFixtures.printer.find((preset) => preset.name === selected.printer)?.printable_area
-        ?? [[0, 0], [220, 0], [220, 220], [0, 220]],
+      printable_area: selectedPrintableArea(),
     };
   }
 
@@ -1440,6 +1439,11 @@ export function createMockModule(opts: MockModuleOptions = {}): MockModule {
       impact: { version: 1, model: 'delta', plateSession: true, filamentRack: true, nativeScopedConfig: true,
           presetDrafts: presetDraftsChanged, profileSelection, selectionContext: true, primeTower: true, preview: 'all' } };
   }
+  function selectedPrintableArea(): Array<[number, number]> {
+    return presetFixtures.printer.find(preset => preset.name === selected.printer)?.printable_area
+      ?? [[0, 0], [220, 0], [220, 220], [0, 220]];
+  }
+
   function plateStride(): number {
     const area = presetFixtures.printer.find((preset) => preset.name === selected.printer)?.printable_area;
     const width = area && area.length > 1 ? Math.max(...area.map((point) => point[0])) - Math.min(...area.map((point) => point[0])) : 200;
@@ -3953,8 +3957,17 @@ export function createMockModule(opts: MockModuleOptions = {}): MockModule {
       const instance = { id: nextInstanceId++, printable: true };
       instanceMeta[oi].push(instance);
       const lastTransform = objectTransforms[oi][objectTransforms[oi].length - 1];
-      const newTransform = JSON.parse(JSON.stringify(lastTransform));
-      newTransform.offset[0] += 50;
+      const newTransform = clone<MockTransform>(lastTransform);
+      const area = selectedPrintableArea();
+      const xs = area.map(([x]) => x);
+      const ys = area.map(([, y]) => y);
+      const step = 0.05 * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+      newTransform.offset[0] += step;
+      newTransform.offset[1] += step;
+      if (newTransform.matrix) {
+        newTransform.matrix[12] += step;
+        newTransform.matrix[13] += step;
+      }
       objectTransforms[oi].push(newTransform);
       sliced = false;
       return { ok: true, objectId, instanceId: instance.id,

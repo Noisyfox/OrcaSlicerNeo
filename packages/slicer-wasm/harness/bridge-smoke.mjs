@@ -974,6 +974,12 @@ check('slice error surfaces the real message, not the bare category',
   const s = callJson('orc_get_model_structure', [], []);
   const obj = s.objects?.[0];
   if (obj) {
+    // A mirrored, non-uniformly scaled instance with rotation and shear.
+    const matrix = [0, 2, 0, 0, 1, 0.25, 0, 0, 0, 0, 1, 0, 60, 80, 15, 1];
+    const identity = { offset: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], mirror: [1, 1, 1] };
+    const transformed = callJson('orc_set_model_transform', ['number', 'number', 'number', 'string', 'string'],
+      [0, 0, 0, JSON.stringify({ matrix }), JSON.stringify(identity)]);
+    check('transform add-instance source', transformed.ok === true, JSON.stringify(transformed));
     const added = callJson('orc_add_instance', ['number'], [obj.id]);
     check('orc_add_instance adds an instance',
           added.ok === true && added.instanceId > 0 && added.instanceId !== obj.instances[0].id,
@@ -983,6 +989,18 @@ check('slice error surfaces the real message, not the bare category',
           afterAdd.ok === true && afterAdd.objects?.[0]?.instanceCount === 2
           && afterAdd.objects[0].instances.length === 2,
           JSON.stringify(afterAdd.objects?.[0]?.instanceCount));
+
+    const scene = callJson('orc_get_model_scene_patch', ['string'], [JSON.stringify({
+      object_ids: [obj.id], known_volume_ids: [obj.volumes[0].id], known_paint_keys: [],
+    })]);
+    const copy = scene.renderables?.find(item => item.instance_id === added.instanceId)?.instance_transform.matrix;
+    const step = 0.05 * Math.max(areaBounds.maxX - areaBounds.minX, areaBounds.maxY - areaBounds.minY);
+    const expected = [...matrix];
+    expected[12] += step;
+    expected[13] += step;
+    check('added instance inherits the affine transform with a bed-relative XY offset',
+          copy?.length === 16 && expected.every((value, i) => Math.abs(copy[i] - value) < 1e-8),
+          JSON.stringify(copy));
 
     const removed = callJson('orc_remove_instance', ['number', 'number'], [obj.id, added.instanceId]);
     check('orc_remove_instance removes the instance', removed.ok === true, JSON.stringify(removed));
