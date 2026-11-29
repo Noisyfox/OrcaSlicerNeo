@@ -84,6 +84,9 @@ export function CutPieceViewport({ cut }: { cut: CutSession }) {
     mesh.material.color.set(mesh.userData.showUpper ? '#28a5d5' : '#e98536');
     mesh.material.opacity = editing ? 1 : 0.85;
     mesh.material.transparent = !editing;
+    // Only the overlay needs an offset from the source model. Biasing an opaque
+    // cap towards the camera occludes thin dowel markers at oblique angles.
+    mesh.material.polygonOffset = !editing;
     mesh.material.depthWrite = editing;
     return <primitive key={mesh.uuid} object={mesh}/>;
   })}</>;

@@ -1,3 +1,4 @@
+import { cutDowelVisibilityJourney } from './cut-dowel-visibility';
 import { cutConnectorSelectionJourney, cutGrooveGestureJourney, cutPlacementJourney, cutRotationScaleJourney, cutSnapJourney } from './cut-parity-journey';
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
@@ -85,4 +86,8 @@ test('dovetail snaps in both rotation bands and restores mode history', async ({
 
 test('rotation scale stays fixed throughout each X, Y and dovetail rotation', async ({}, info) => {
   await runCutJourney(info, cutRotationScaleJourney);
+});
+
+test('dowel stays visible on the cut cap and in the confirmed preview', async ({}, info) => {
+  await runCutJourney(info, cutDowelVisibilityJourney);
 });
