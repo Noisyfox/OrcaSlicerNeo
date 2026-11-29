@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
 import { stat } from 'node:fs/promises';
 import { _electron } from './electron-fixture';
-import { cutConnectorPointerJourney, cutConnectorHistoryJourney, cutProjectJourney, cutGrooveJourney } from './cut-journey';
+import { cutDraftJourney, cutConnectorPointerJourney, cutConnectorHistoryJourney, cutProjectJourney, cutGrooveJourney } from './cut-journey';
 import { openProjectMenu, waitForProjectLoad } from './project-menu';
 
 test.skip(process.env.ORCA_E2E_REAL !== '1', 'requires staged Cut WASM');
@@ -48,5 +48,12 @@ test('connector placement respects the section and leaves canvas drags to the ca
   delete env.ELECTRON_RUN_AS_NODE;
   const app = await _electron.launch({ args: ['.'], cwd: resolve(__dirname, '..'), env });
   try { await cutConnectorPointerJourney(await app.firstWindow()); }
+  finally { await app.close(); }
+});
+
+test('plane gestures preserve plain snap and distinguish Shift click from drawing', async ({}, info) => {
+  const env = { ...process.env, ORCA_E2E:'1', ORCA_E2E_PREFERENCES:info.outputPath('preferences.json') };
+  const app = await _electron.launch({ args:['.'], cwd:resolve(__dirname,'..'), env });
+  try { await cutDraftJourney(await app.firstWindow()); }
   finally { await app.close(); }
 });

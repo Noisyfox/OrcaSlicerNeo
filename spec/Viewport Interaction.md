@@ -848,10 +848,10 @@ and −1 mm along that same normal, including for vertical cuts.
 
 The first release includes vertex snapping. Highlight a boundary-edge
 endpoint under the pointer using Measure's screen-space marker and pick
-radius. A plain left click on the endpoint translates the center by
+radius. A plain or Shift-modified left click on the endpoint translates the center by
 `dot(V − C, n) * n`, where `V` is the vertex. The rotation stays fixed.
 A drag starting there keeps its ordinary gesture, and Shift-drag remains
-available for drawing a cut line.
+available for drawing a cut line. Show the line during the drag and apply its plane on release. Releasing Shift first cancels the pending gesture.
 
 During planar Cut translation or rotation, update the plane, handles and side colors
 immediately. Request exact contours, including holes, throughout the gesture.

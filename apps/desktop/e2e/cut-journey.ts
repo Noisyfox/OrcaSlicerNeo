@@ -54,6 +54,15 @@ export async function cutDraftJourney(page: Page) {
   await page.getByTestId('history-undo').click();
   await expect(height).toHaveValue(String(initial));
   await page.keyboard.down('Shift');
+  await page.mouse.click(rect!.x + corner.x, rect!.y + corner.y);
+  await page.keyboard.up('Shift');
+  await expect(height).toHaveValue(String(Number(corner.z.toFixed(4))));
+  await page.getByTestId('history-undo').click();
+  await page.keyboard.down('Shift');
+  await page.mouse.move(rect!.x + corner.x, rect!.y + corner.y);
+  await page.mouse.down(); await page.keyboard.up('Shift'); await page.mouse.up();
+  await expect(height).toHaveValue(String(initial));
+  await page.keyboard.down('Shift');
   await page.mouse.move(rect!.x + point.x - 32, rect!.y + point.y);
   await page.mouse.down(); await page.mouse.move(rect!.x + point.x + 32, rect!.y + point.y, { steps: 8 });
   await page.mouse.up(); await page.keyboard.up('Shift');
