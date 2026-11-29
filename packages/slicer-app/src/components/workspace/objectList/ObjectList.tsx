@@ -4,7 +4,7 @@ import { usePlatform } from '@orca/platform-contract';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { AlertTriangle, Box, CircleMinus, CirclePlus, RotateCcw } from 'lucide-react';
+import { AlertTriangle, Box, CircleMinus, CirclePlus, Puzzle, RotateCcw } from 'lucide-react';
 import { TooltipFor } from '@/components/ui/tooltip';
 import { ContextMenu, ContextMenuTrigger } from '@/components/ui/context-menu';
 import { editRanges } from './heightRangeActions';
@@ -14,6 +14,7 @@ import { usePlateSessionStore } from '@/stores/usePlateSessionStore';
 import { useHistoryRestoreStore } from '@/stores/useHistoryRestoreStore';
 import {
   buildSelectableRows,
+  objectTreeVolumes,
   objectListValidity,
   projectObjectGroups,
   projectSelection,
@@ -436,6 +437,7 @@ export function ObjectList({ sceneInteraction }: { sceneInteraction: SceneIntera
           </button>
           {!collapsedGroups[group.key] && group.objects.map((obj) => {
         const objectSelected = projection.objectIds.has(obj.id);
+        const { parts, connectors } = objectTreeVolumes(obj);
         const hasExpandable = obj.volumes.length > 1 || obj.instanceCount > 1 || !!obj.heightRanges?.length;
         const isExpanded = hasExpandable && !!expanded[obj.id];
         const renamingObject = renaming?.kind === 'object' && renaming.id === obj.id;
@@ -529,7 +531,7 @@ export function ObjectList({ sceneInteraction }: { sceneInteraction: SceneIntera
             </div>
             {isExpanded && (
               <div className="ml-4">
-                {obj.volumes.length > 1 && obj.volumes.map((vol) => (
+                {parts.map((vol) => (
                   <div
                     key={vol.id}
                     data-testid={`part-${vol.id}`}
@@ -601,6 +603,19 @@ export function ObjectList({ sceneInteraction }: { sceneInteraction: SceneIntera
                     </div>
                   </div>
                 ))}
+                {connectors.length > 0 && <Button variant="ghost" size="xs"
+                  className="object-list-row w-full justify-start pl-1" data-testid={`cut-connectors-${obj.id}`}
+                  data-state={rangeOwner !== obj.id && connectors.some(v => projection.volumeIds.has(v.id)) ? 'selected' : 'idle'}
+                  onClick={() => {
+                    if (!sceneInteraction) return;
+                    useObjectListStore.getState().selectRanges(null);
+                    setLastSelectedKey(null);
+                    setHighlightLevel(obj.index, 'part');
+                    const instance = obj.instances[sceneInteraction.getSelectionInstanceAnchor(obj.index)];
+                    if (instance) sceneInteraction.selectVolumeIds(connectors.map(v => `${obj.id}:${v.id}:${instance.id}`));
+                  }}>
+                  <Puzzle className="size-3.5 text-muted-foreground" />Cut connectors
+                </Button>}
                 {!!obj.heightRanges?.length && <HeightRangeRows object={obj} scene={sceneInteraction}
                   instanceId={obj.instances.find(instance => projection.instanceIds.has(instance.id))?.id}
                   renderReset={(row, keys, label) => resetButton('range', `${obj.id}-${row.min}-${row.max}`, label,

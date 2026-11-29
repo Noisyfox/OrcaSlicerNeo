@@ -1,3 +1,4 @@
+import { cutObjectListJourney } from './cut-object-list';
 import { cutConnectorVisibilityJourney } from './cut-connector-visibility';
 import { cutConnectorSelectionJourney, cutGrooveGestureJourney, cutPlacementJourney, cutRotationScaleJourney, cutSnapJourney } from './cut-parity-journey';
 import { expect, test } from '@playwright/test';
@@ -93,3 +94,7 @@ for (const variant of ['Plug prism', 'Plug frustum', 'Dowel', 'Snap'] as const) 
     await runCutJourney(info, page => cutConnectorVisibilityJourney(page, variant));
   });
 }
+
+test('cut object list groups the connector volumes on both halves', async ({}, info) => {
+  await runCutJourney(info, cutObjectListJourney);
+});

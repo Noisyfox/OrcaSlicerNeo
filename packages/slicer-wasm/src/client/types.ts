@@ -1028,6 +1028,7 @@ export interface ModelVolumeStructure {
   type: VolumeType;
   /** Whether this volume can be split into multiple parts. */
   isSplittable: boolean;
+  cutConnector?: true;
 }
 
 export interface ModelInstanceStructure {

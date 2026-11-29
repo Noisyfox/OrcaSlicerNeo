@@ -1693,7 +1693,7 @@ function modelStructure(value: unknown): boolean {
     typeof object.printable === 'boolean' && typeof object.autoDrop === 'boolean' && typeof object.isCut === 'boolean' && Array.isArray(object.volumes) && object.volumes.every(volume =>
       isRecord(volume) && modelCounts(volume, 'id', 'index') && volume.id !== 0 && typeof volume.name === 'string' &&
       ['model_part', 'negative_volume', 'parameter_modifier', 'support_blocker', 'support_enforcer'].includes(volume.type as string) &&
-      typeof volume.isSplittable === 'boolean') &&
+      (volume.cutConnector === undefined || volume.cutConnector === true) && typeof volume.isSplittable === 'boolean') &&
     Array.isArray(object.instances) && object.instanceCount === object.instances.length && object.instances.every(instance =>
       isRecord(instance) && modelCounts(instance, 'id', 'index') && instance.id !== 0 && typeof instance.printable === 'boolean'));
 }

@@ -156,6 +156,7 @@ json model_structure_json_filtered(const std::set<std::size_t>* object_ids) {
             const auto& volume = object->volumes[vi];
             volumes.push_back(json{{"id", volume->id().id}, {"index", vi}, {"name", volume->name},
                 {"type", volume_type_string(volume->type())}, {"isSplittable", volume->is_splittable()}});
+            if (object->is_cut() && volume->is_cut_connector()) volumes.back()["cutConnector"] = true;
         }
         json instances = json::array();
         for (size_t ii = 0; ii < object->instances.size(); ++ii) {
