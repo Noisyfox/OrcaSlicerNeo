@@ -40,7 +40,7 @@ export function CutPanel({ scene }: { scene: SceneInteractionController }) {
   const plates = new Set(instances.filter(i => i.member).map(i => i.plateId)).size;
   const commitHeight = () => {
     const z = Number(text);
-    if (text.trim() && Number.isFinite(z)) cut.update({ center: [draft.center[0], draft.center[1], z] });
+    if (text.trim() && Number.isFinite(z)) cut.update({ center: [draft.center[0], draft.center[1], z] }, 'Set cut height');
     else setText(String(draft.center[2]));
   };
   const perform = async (openEdges: CutRequest['openEdges']) => {
@@ -64,27 +64,27 @@ export function CutPanel({ scene }: { scene: SceneInteractionController }) {
       <CutSelect label="Mode" accessibleLabel="Cut mode" value={draft.groove ? 'dovetail' : 'planar'}
         choices={[{ value: 'planar', label: 'Planar' }, { value: 'dovetail', label: 'Dovetail' }]}
         disabled={cut.busy || repair || !!draft.grouping || !!draft.connectors?.length || draft.asParts}
-        onChange={mode => cut.update({ groove: mode === 'dovetail' ? { ...initialGroove } : undefined })} />
+        onChange={mode => cut.update({ groove: mode === 'dovetail' ? { ...initialGroove } : undefined }, 'Change cut mode')} />
       {draft.groove && <CutGroovePanel cut={cut}/>}
       <Label className="justify-between">Cut position Z (mm)
         <Input aria-label="Cut position Z" className="w-20 shrink-0 tabular-nums" type="number" step="any"
           value={text} onChange={e => setText(e.target.value)} onBlur={commitHeight}
           onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></Label>
       <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => cut.flip()}>Flip plane</Button>
-        <Button size="sm" variant="outline" onClick={() => cut.update(target.initial)}>Reset plane</Button></div>
+        <Button size="sm" variant="outline" onClick={() => cut.update(target.initial, 'Reset cut plane')}>Reset plane</Button></div>
       <Button size="sm" variant="outline" disabled={!!draft.groove || draft.asParts || draft.upper === 'discard' || draft.lower === 'discard'}
         onClick={() => cut.editConnectors()}>Connectors{draft.connectors?.length ? ' ('+draft.connectors.length+')' : ''}</Button>
       {!!cut.invalidConnectors?.length && <p role="alert" className="text-destructive">Check connector positions and dimensions.</p>}
       {draft.grouping && <p data-testid="cut-piece-count" className="text-muted-foreground">{draft.grouping.toggled.length} reassigned</p>}
       <Label><Checkbox checked={draft.asParts}
         disabled={cut.busy || repair || !!draft.groove || !!draft.grouping || !!draft.connectors?.length}
-        onCheckedChange={checked => cut.update({ asParts: checked })} />Cut to parts</Label>
+        onCheckedChange={checked => cut.update({ asParts: checked }, 'Toggle cut to parts')} />Cut to parts</Label>
       {!draft.asParts && (['upper', 'lower'] as const).map(side =>
         <CutSelect<CutSideAction> key={side} label={side === 'upper' ? 'Side A' : 'Side B'}
           value={draft[side]} disabled={cut.busy || repair}
           choices={[{ value: 'keep', label: 'Keep orientation' }, { value: 'place', label: 'Place on cut' },
             { value: 'flip', label: 'Flip' }, { value: 'discard', label: 'Discard', disabled: !!draft.connectors?.length }]}
-          onChange={value => cut.update({ [side]: value })} />)}
+          onChange={value => cut.update({ [side]: value }, side === 'upper' ? 'Change side A action' : 'Change side B action')} />)}
       <div className="flex gap-2"><Button size="sm" disabled={(!!draft.groove && (!cut.groovePreview || !!cut.groovePreview.error)) || !cut.connectorsReady || cut.revision === null || (draft.upper === 'discard' && draft.lower === 'discard')}
         onClick={() => void perform('ask')}>Perform cut</Button>
         <Button size="sm" variant="outline" onClick={() => { cut.close(false); scene.closeGizmo(); }}>Cancel</Button></div>

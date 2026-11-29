@@ -120,6 +120,27 @@ export async function cutGrooveJourney(page: Page) {
 export async function cutConnectorHistoryJourney(page: Page) {
   const { viewport, panel, objects } = await openCutCube(page);
   const editor = page.getByTestId('cut-connectors');
+  const undo = page.getByTestId('history-undo'), redo = page.getByTestId('history-redo');
+  const menu = page.getByRole('menu');
+  const before = (await history(page)).undoEntries;
+  const height = panel.getByRole('spinbutton', { name: 'Cut position Z' });
+  const originalHeight = await height.inputValue();
+  await height.fill('8'); await height.press('Enter');
+  await panel.getByRole('button', { name: 'Flip plane' }).click();
+  await undo.click({ button: 'right' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['Flip cut plane', 'Set cut height']);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(height).toHaveValue('8');
+  await undo.click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Set cut height' }).click();
+  await expect(height).toHaveValue(originalHeight);
+  await expect(undo).toBeDisabled();
+  await redo.click({ button: 'right' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['Set cut height', 'Flip cut plane']);
+  await menu.getByRole('menuitem', { name: 'Flip cut plane' }).click();
+  await expect(height).toHaveValue('8');
+  await expect(redo).toBeDisabled();
   await panel.getByRole('button', { name: 'Connectors' }).click();
   const center = await page.evaluate(() => {
     const probe = (window as any).__orcaE2e, { center } = probe.selectionBoundsWorld();
@@ -130,9 +151,17 @@ export async function cutConnectorHistoryJourney(page: Page) {
   await page.mouse.click(rect.x+center.x, rect.y+center.y);
   await editor.getByRole('combobox',{name:'Type',exact:true}).click();
   await page.getByRole('option', { name: 'Dowel', exact: true }).click();
+  await undo.click({ button: 'right' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['Change connector type', 'Add connector']);
+  await menu.getByRole('menuitem', { name: 'Add connector' }).click();
+  await expect(undo).toBeDisabled();
+  await expect(editor.getByRole('combobox', { name: 'Type', exact: true })).toHaveCount(0);
+  await redo.click({ button: 'right' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['Add connector', 'Change connector type']);
+  await menu.getByRole('menuitem', { name: 'Change connector type' }).click();
+  await expect(editor.getByRole('combobox', { name: 'Type', exact: true })).toContainText('Dowel');
   await editor.getByRole('button',{name:'Confirm'}).click();
   await panel.getByRole('button',{name:'Connectors (1)'}).click();
-  const undo = page.getByTestId('history-undo');
   await expect(undo).toBeDisabled();
   await editor.getByRole('button', { name: 'Remove all' }).click();
   await undo.click();
@@ -148,6 +177,10 @@ export async function cutConnectorHistoryJourney(page: Page) {
   await expect(editor.getByRole('combobox', { name: 'Type', exact: true })).toHaveCount(0);
   await editor.getByRole('button', { name: 'Cancel' }).click();
   await expect(panel.getByRole('button', { name: 'Connectors (1)' })).toBeVisible();
+  await undo.click({ button: 'right' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['Confirm connectors', 'Flip cut plane', 'Set cut height']);
+  await page.keyboard.press('Escape');
+  expect((await history(page)).undoEntries).toEqual(before);
   await panel.getByRole('button',{name:'Perform cut'}).click();
   await expect(objects).toHaveCount(3, { timeout: 40_000 });
   await page.getByTestId('history-undo').click();

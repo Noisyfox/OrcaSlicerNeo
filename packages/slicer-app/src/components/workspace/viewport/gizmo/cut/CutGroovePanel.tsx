@@ -19,7 +19,7 @@ function Field({ cut, field, label }: { cut: CutSession; field: keyof CutGroove;
   return <Label className="justify-between">{label}
     <Input aria-label={label} className="w-20 shrink-0 tabular-nums" type="number" step={field === 'count' ? 1 : 'any'}
       disabled={field === 'gap' && cut.draft!.groove!.count === 1} value={text}
-      onFocus={() => cut.begin()} onChange={event => {
+      onFocus={() => cut.begin(`Change dovetail ${label.split(' (')[0].toLowerCase()}`)} onChange={event => {
         const input = event.currentTarget;
         setText(input.value);
         if (Number.isFinite(input.valueAsNumber)) cut.update({ groove:{ ...cut.draft!.groove!, [field]:input.valueAsNumber } });

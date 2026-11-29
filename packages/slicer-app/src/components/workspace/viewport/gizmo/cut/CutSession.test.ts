@@ -81,7 +81,7 @@ it('isolates each connector visit, groups gestures and restores the outer histor
   cut.move(1);
   cut.navigate('undo');
   cut.editConnectors();
-  expect(useCutHistory.getState()).toMatchObject({ undo: false, redo: false });
+  expect(useCutHistory.getState()).toMatchObject({ undo: [], redo: [] });
   cut.navigate('redo');
   expect(cut.draft!.center).toEqual(initial.center);
   cut.removeConnectors(true);
@@ -93,7 +93,7 @@ it('isolates each connector visit, groups gestures and restores the outer histor
   expect(cut.editor!.items).toEqual([]);
   cut.endConnectorEdit(false);
   expect(cut.connectors).toBe(confirmed);
-  expect(useCutHistory.getState()).toMatchObject({ undo: true, redo: true });
+  expect(useCutHistory.getState()).toMatchObject({ undo: [{ label: 'Confirm connectors' }], redo: [{ label: 'Move cut plane' }] });
 
   cut.editConnectors();
   cut.beginConnectorChange();
@@ -102,20 +102,52 @@ it('isolates each connector visit, groups gestures and restores the outer histor
   cut.finishConnectorChange();
   cut.navigate('undo');
   expect(cut.editor!.items).toBe(confirmed);
-  expect(useCutHistory.getState().undo).toBe(false);
+  expect(useCutHistory.getState().undo).toHaveLength(0);
   cut.beginConnectorChange();
   cut.changeConnector({ position: [3,0,0] });
   cut.finishConnectorChange(true);
   expect(cut.connectors).toBe(confirmed);
-  expect(useCutHistory.getState().redo).toBe(true);
+  expect(useCutHistory.getState().redo).toHaveLength(1);
   cut.addConnector([4,0,0]);
-  expect(useCutHistory.getState().redo).toBe(false);
+  expect(useCutHistory.getState().redo).toHaveLength(0);
   cut.changeConnector({ depth: 5 });
   cut.validateConnectors(initial, cut.connectors!, []);
   cut.endConnectorEdit(true);
   expect(cut.connectors).toHaveLength(2);
-  expect(useCutHistory.getState().redo).toBe(false);
+  expect(useCutHistory.getState().redo).toHaveLength(0);
   cut.navigate('undo');
   expect(cut.connectors).toBe(confirmed);
+  cut.close(false);
+});
+
+it('rejects stale menu entries across branches and connector visits, including repeated operation names', async () => {
+  const { CutSession, useCutHistory } = await import('./CutSession');
+  const cut = new CutSession(() => {});
+  const initial: CutPose = { center: [0,0,0], rotation: [1,0,0,0,1,0,0,0,1] };
+  cut.open({ initial, signature: 'cube', objectId: 1, instanceId: 2, radius: 5, solidRadius: 4 }, 1);
+  cut.move(1);
+  cut.move(2);
+  const [second, first] = useCutHistory.getState().undo;
+  expect(second.label).toBe(first.label);
+  cut.navigate('undo', first.id);
+  expect(cut.draft?.center).toEqual(initial.center);
+  cut.navigate('redo', first.id);
+  cut.move(4);
+  cut.navigate('redo', second.id);
+  expect(cut.draft?.center[2]).toBe(5);
+
+  cut.editConnectors();
+  cut.addConnector([0,0,5]);
+  cut.beginConnectorChange('Change connector depth');
+  cut.changeConnector({ depth: 5 });
+  const [pending] = useCutHistory.getState().undo;
+  cut.finishConnectorChange();
+  cut.navigate('undo', pending.id);
+  expect(cut.editor?.items[0].depth).toBe(3);
+  cut.endConnectorEdit(false);
+  cut.editConnectors();
+  cut.addConnector([1,0,5]);
+  cut.navigate('undo', pending.id);
+  expect(cut.editor?.items).toHaveLength(1);
   cut.close(false);
 });

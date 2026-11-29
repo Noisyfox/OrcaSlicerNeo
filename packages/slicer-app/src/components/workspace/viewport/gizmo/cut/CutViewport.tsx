@@ -71,7 +71,9 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
       canvas.closest<HTMLElement>('[data-testid="viewport"]')?.focus({ preventScroll: true });
       canvas.setPointerCapture(event.pointerId);
       drag = { id: event.pointerId, kind, pose, plane, axis, from, x: event.clientX, y: event.clientY, radius: cut.target.radius };
-      cut.begin();
+      const label = kind === 'line' ? 'Draw cut line' :
+        kind === 'translate' ? 'Move cut plane' : 'Rotate cut plane';
+      cut.begin(label);
     };
     const move = (event: PointerEvent) => {
       if (cut.editor) return;
@@ -101,19 +103,19 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
         cut.update({ rotation: rotationOf(new Quaternion().setFromAxisAngle(axis, angle).multiply(quaternionOf(pose))) });
       }
     };
-    const finish = (cancel: boolean) => {
+    const finish = (cancel: boolean, label?: string) => {
       if (!drag) return;
       const id = drag.id;
       drag = null;
-      cut.finish(cancel); scene.releaseExternalPointer();
+      cut.finish(cancel, label); scene.releaseExternalPointer();
       if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
     };
     const up = (event: PointerEvent) => {
       if (cut.draft && click?.id === event.pointerId &&
           Math.hypot(event.clientX - click.x, event.clientY - click.y) <= 4) {
-        cut.move(click.point.clone().sub(new Vector3(...cut.draft.center)).dot(normalOf(cut.draft)));
+        cut.move(click.point.clone().sub(new Vector3(...cut.draft.center)).dot(normalOf(cut.draft)), cut.draft, 'Snap cut plane to vertex');
         click = null;
-        if (drag) { event.stopImmediatePropagation(); finish(false); }
+        if (drag) { event.stopImmediatePropagation(); finish(false, 'Snap cut plane to vertex'); }
         return;
       }
       click = null;

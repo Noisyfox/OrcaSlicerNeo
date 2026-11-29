@@ -895,6 +895,10 @@ and [WASM mesh-repair fixture](../packages/slicer-wasm/src/mesh-boolean/Numerica
 
 While Cut is open, Undo and Redo step through completed draft edits. Each
 drag, confirmed numeric edit, drawn line or vertex snap counts as one action.
+Right-click either enabled titlebar button to list the current draft edits in
+that direction, nearest first. Choosing an edit undoes or redoes through it,
+including the chosen edit. Inside the connector editor the menu lists only
+the current visit. Confirm adds one layout change to the outer draft.
 Undo stops at session entry. Explicit Cancel discards the draft and its
 history. Applying the cut creates one project Undo entry. One Undo restores
 the source model and one Redo restores the applied results.

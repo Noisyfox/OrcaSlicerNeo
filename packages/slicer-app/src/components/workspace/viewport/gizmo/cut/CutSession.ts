@@ -1,4 +1,6 @@
 import { Box3, Matrix3, Matrix4, Quaternion, Ray, Vector3 } from 'three';
+import { checkpoint, CutEditHistory, type CutCheckpoint, type CutEdit } from './CutEditHistory';
+import type { HistoryNavigationDirection } from '@/history/historyNavigation';
 import { create } from 'zustand';
 import type { CutConnector, CutGroove, CutRequest } from '@slicer/client';
 import type { GLVolume } from '../../GLVolume';
@@ -9,16 +11,9 @@ type Draft = CutPose & Pick<CutRequest, 'upper' | 'lower' | 'asParts' | 'groupin
 type ConnectorLayout = { items: CutConnector[]; selected: number };
 type ConnectorVisit = {
   layout: ConnectorLayout;
-  past: ConnectorLayout[];
-  future: ConnectorLayout[];
-  start: ConnectorLayout | null;
+  history: CutEditHistory<ConnectorLayout>;
+  start: CutCheckpoint<ConnectorLayout> | null;
 };
-function stepHistory<T>(past: T[], future: T[], current: T, direction: 'undo' | 'redo') {
-  const [from, to] = direction === 'undo' ? [past, future] : [future, past];
-  const previous = from.pop();
-  if (previous !== undefined) to.push(current);
-  return previous;
-}
 
 export interface CutTarget {
   objectId: number;
@@ -70,8 +65,8 @@ export function drawnPlane(pose: CutPose, from: Vector3, to: Vector3, view: Vect
   return { center: center.toArray(), rotation: rotationOf(new Quaternion().setFromUnitVectors(new Vector3(0,0,1), n)) };
 }
 
-export const useCutHistory = create<{ session: CutSession | null; undo: boolean; redo: boolean }>(
-  () => ({ session: null, undo: false, redo: false }));
+export const useCutHistory = create<{ session: CutSession | null; undo: readonly CutEdit[]; redo: readonly CutEdit[] }>(
+  () => ({ session: null, undo: [], redo: [] }));
 
 export class CutSession {
   target: CutTarget | null = null;
@@ -108,7 +103,7 @@ export class CutSession {
         this.draft.upper === 'discard' || this.draft.lower === 'discard') return;
     this.connectorVisit = {
       layout: { items: this.draft.connectors ?? [], selected: 0 },
-      past: [], future: [], start: null,
+      history: new CutEditHistory(), start: null,
     };
     this.notify();
   }
@@ -119,30 +114,26 @@ export class CutSession {
       this.emit();
     }
   }
-  private setConnectorLayout(layout: ConnectorLayout) {
+  private setConnectorLayout(layout: ConnectorLayout, label: string) {
     const visit = this.connectorVisit;
     if (!visit) return;
-    if (!visit.start) {
-      visit.past.push(visit.layout);
-      visit.future = [];
-    }
+    if (!visit.start) visit.history.record(checkpoint(visit.layout, label));
     visit.layout = layout;
     this.notify();
   }
-  beginConnectorChange() {
+  beginConnectorChange(label = 'Edit connector') {
     const visit = this.connectorVisit;
-    if (visit && !visit.start) visit.start = visit.layout;
+    if (visit && !visit.start) visit.start = checkpoint(visit.layout, label);
   }
   finishConnectorChange(cancel = false) {
     const visit = this.connectorVisit;
     if (!visit?.start) return;
     const start = visit.start;
     visit.start = null;
-    if (cancel || JSON.stringify(start.items) === JSON.stringify(visit.layout.items)) {
-      visit.layout = start;
+    if (cancel || JSON.stringify(start.state.items) === JSON.stringify(visit.layout.items)) {
+      visit.layout = start.state;
     } else {
-      visit.past.push(start);
-      visit.future = [];
+      visit.history.record(start);
     }
     this.notify();
   }
@@ -151,9 +142,9 @@ export class CutSession {
     const { items, selected } = this.editor;
     const template = items[selected] ?? { type: 'plug', shape: 'circle', style: 'prism',
       diameter: 4, depth: 3, diameterTolerance: 0.2, depthTolerance: 0.1, angle: 0 } as const;
-    this.setConnectorLayout({ selected: items.length, items: [...items, { ...template, position }] });
+    this.setConnectorLayout({ selected: items.length, items: [...items, { ...template, position }] }, 'Add connector');
   }
-  changeConnector(patch: Partial<CutConnector>) {
+  changeConnector(patch: Partial<CutConnector>, label = 'Edit connector') {
     if (!this.editor) return;
     const { selected, items } = this.editor;
     const current = items[selected];
@@ -162,19 +153,20 @@ export class CutSession {
     if (JSON.stringify(changed) === JSON.stringify(current)) return;
     const next = items.slice();
     next[selected] = changed;
-    this.setConnectorLayout({ selected, items: next });
+    this.setConnectorLayout({ selected, items: next }, label);
   }
   removeConnectors(all: boolean) {
     if (!this.editor?.items.length) return;
     const { items, selected } = this.editor;
     const next = all ? [] : items.filter((_, i) => i !== selected);
-    this.setConnectorLayout({ items: next, selected: Math.max(0, Math.min(selected, next.length - 1)) });
+    this.setConnectorLayout({ items: next, selected: Math.max(0, Math.min(selected, next.length - 1)) },
+      all ? 'Remove all connectors' : 'Remove connector');
   }
   endConnectorEdit(confirm: boolean) {
     if (!this.editor || (confirm && !this.connectorsReady)) return;
     const { items } = this.editor;
     this.connectorVisit = null;
-    if (confirm) this.update({ connectors: items.length ? items : undefined });
+    if (confirm) this.update({ connectors: items.length ? items : undefined }, 'Confirm connectors');
     this.notify();
   }
   pickPiece: ((ray: Ray) => void) | null = null;
@@ -183,11 +175,10 @@ export class CutSession {
     if (!draft || draft.asParts || draft.groove || !sameCutPlane(draft, pose)) return;
     const group = draft.grouping ?? { center: pose.center, rotation: pose.rotation, toggled: [] };
     const toggled = group.toggled.includes(id) ? group.toggled.filter(value => value !== id) : [...group.toggled, id];
-    this.update({ grouping: toggled.length ? { ...group, toggled } : undefined });
+    this.update({ grouping: toggled.length ? { ...group, toggled } : undefined }, 'Reassign cut piece');
   }
-  private past: Draft[] = [];
-  private future: Draft[] = [];
-  private start: Draft | null = null;
+  private history = new CutEditHistory<Draft>();
+  private start: CutCheckpoint<Draft> | null = null;
   private remembered: { signature: string; pose: CutPose; connectors?: CutConnector[]; groove?: CutGroove } | null = null;
   constructor(private readonly emit: () => void) {}
 
@@ -197,28 +188,36 @@ export class CutSession {
     const pose = this.remembered?.signature === target.signature ? this.remembered.pose : target.initial;
     this.connectorVisit = null; this.validation = null; this.grooveReply = null;
     this.draft = { ...pose, groove: this.remembered?.signature === target.signature ? this.remembered.groove : undefined, connectors: this.remembered?.signature === target.signature ? this.remembered.connectors : undefined, upper: 'place', lower: 'keep', asParts: false };
-    this.past = []; this.future = []; this.start = null;
+    this.history = new CutEditHistory(); this.start = null;
     this.notify();
   }
   close(remember = true) {
     if (!this.target || !this.draft) return;
-    const { center, rotation } = this.start ?? this.draft;
-    this.remembered = remember ? { signature: this.target.signature, pose: { center, rotation }, connectors: (this.start ?? this.draft).connectors, groove: (this.start ?? this.draft).groove } : null;
+    const { center, rotation, connectors, groove } = this.start?.state ?? this.draft;
+    this.remembered = remember ? { signature: this.target.signature, pose: { center, rotation }, connectors, groove } : null;
     this.connectorVisit = null; this.validation = null; this.grooveReply = null;
     this.target = null; this.draft = null; this.start = null;
-    this.past = []; this.future = [];
+    this.history = new CutEditHistory();
     this.notify();
   }
   private notify() {
     const visit = this.connectorVisit;
-    const pending = !!visit?.start && visit.start.items !== visit.layout.items;
+    const history = visit?.history ?? this.history;
+    const pending = visit?.start && visit.start.state.items !== visit.layout.items ? visit.start : null;
+    const undo = history.entries('undo');
     useCutHistory.setState({ session: this.draft ? this : null,
-      undo: !this.busy && (pending || (visit?.past ?? this.past).length > 0),
-      redo: !this.busy && !pending && (visit?.future ?? this.future).length > 0 });
+      undo: this.busy ? [] : pending ? [pending, ...undo] : undo,
+      redo: this.busy || pending ? [] : history.entries('redo') });
     this.emit();
   }
-  begin() { if (this.draft && !this.busy && !this.start) { this.start = this.draft; this.grooveReply = null; this.emit(); } }
-  update(patch: Partial<Draft>) {
+  begin(label = 'Edit cut plane') {
+    if (this.draft && !this.busy && !this.start) {
+      this.start = checkpoint(this.draft, label);
+      this.grooveReply = null;
+      this.emit();
+    }
+  }
+  update(patch: Partial<Draft>, label = 'Edit cut settings') {
     if (!this.draft || this.busy || this.connectorVisit) return;
     const next = { ...this.draft, ...patch };
     if (next.connectors?.length && (next.center !== this.draft.center || next.rotation !== this.draft.rotation)) {
@@ -234,41 +233,43 @@ export class CutSession {
       if (next.lower === 'discard') next.lower = 'keep';
     }
     if (JSON.stringify(next) === JSON.stringify(this.draft)) return;
-    if (!this.start) { this.past.push(this.draft); this.future = []; }
+    if (!this.start) this.history.record(checkpoint(this.draft, label));
     if (next.groove !== this.draft.groove || next.center !== this.draft.center || next.rotation !== this.draft.rotation)
       this.grooveReply = null;
     this.draft = next;
     this.notify();
   }
-  finish(cancel = false) {
+  finish(cancel = false, label?: string) {
     if (!this.start || !this.draft) return;
-    if (cancel) this.draft = this.start;
-    else if (JSON.stringify(this.start) !== JSON.stringify(this.draft)) { this.past.push(this.start); this.future = []; }
+    if (cancel) this.draft = this.start.state;
+    else if (JSON.stringify(this.start.state) !== JSON.stringify(this.draft)) {
+      this.history.record({ ...this.start, label: label ?? this.start.label });
+    }
     this.start = null;
     this.notify();
   }
-  navigate(direction: 'undo' | 'redo') {
+  navigate(direction: HistoryNavigationDirection, id?: string) {
     if (!this.draft || this.busy || this.start) return;
     const visit = this.connectorVisit;
     if (visit) {
       this.finishConnectorChange();
-      const layout = stepHistory(visit.past, visit.future, visit.layout, direction);
-      if (!layout) return;
+      const layout = visit.history.navigate(direction, visit.layout, id);
+      if (layout === visit.layout) return;
       visit.layout = layout;
     } else {
-      const draft = stepHistory(this.past, this.future, this.draft, direction);
-      if (!draft) return;
+      const draft = this.history.navigate(direction, this.draft, id);
+      if (draft === this.draft) return;
       this.grooveReply = null;
       this.draft = draft;
     }
     this.notify();
   }
-  move(distance: number, pose: CutPose | null = this.draft) {
-    if (pose) this.update({ center: new Vector3(...pose.center).addScaledVector(normalOf(pose), distance).toArray() });
+  move(distance: number, pose: CutPose | null = this.draft, label = 'Move cut plane') {
+    if (pose) this.update({ center: new Vector3(...pose.center).addScaledVector(normalOf(pose), distance).toArray() }, label);
   }
   flip() {
     if (this.draft) this.update({ rotation: rotationOf(quaternionOf(this.draft)
-      .multiply(new Quaternion().setFromAxisAngle(new Vector3(1,0,0), Math.PI))) });
+      .multiply(new Quaternion().setFromAxisAngle(new Vector3(1,0,0), Math.PI))) }, 'Flip cut plane');
   }
   setRevision(target: CutTarget, revision: number) {
     if (this.target === target && this.revision === null) { this.revision = revision; this.notify(); }

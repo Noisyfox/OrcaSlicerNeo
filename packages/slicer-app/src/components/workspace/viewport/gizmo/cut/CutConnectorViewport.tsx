@@ -24,7 +24,7 @@ export function CutConnectorViewport({ cut }: { cut: CutSession }) {
       canvas.closest<HTMLElement>('[data-testid="viewport"]')?.focus({ preventScroll: true });
       if (press.index !== null) {
         cut.selectConnector(press.index);
-        cut.beginConnectorChange();
+        cut.beginConnectorChange('Move connector');
       }
       e.preventDefault(); e.stopImmediatePropagation(); canvas.setPointerCapture(e.pointerId);
     };
