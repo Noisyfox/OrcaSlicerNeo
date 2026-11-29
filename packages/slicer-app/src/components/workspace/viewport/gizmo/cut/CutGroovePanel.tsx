@@ -5,7 +5,7 @@ import type { CutGroove } from '@slicer/client';
 import type { CutSession } from './CutSession';
 
 export const initialGroove: CutGroove = {
-  depth: 1, width: 4, flankAngle: 60, angle: 0, depthTolerance: 0.1, widthTolerance: 0.1, count: 1, gap: 1,
+  depth: 1, width: 4, flankAngle: 60, angle: 0, depthTolerance: 0.1, widthTolerance: 0.1, count: 1, gap: 10,
 };
 export function grooveSpacing(g: CutGroove, radius: number) {
   return g.gap + Math.max(g.width, g.width + 2*g.depth/Math.tan(g.flankAngle*Math.PI/180)) +

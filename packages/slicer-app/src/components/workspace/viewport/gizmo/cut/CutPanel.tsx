@@ -64,7 +64,7 @@ export function CutPanel({ scene }: { scene: SceneInteractionController }) {
       <CutSelect label="Mode" accessibleLabel="Cut mode" value={draft.groove ? 'dovetail' : 'planar'}
         choices={[{ value: 'planar', label: 'Planar' }, { value: 'dovetail', label: 'Dovetail' }]}
         disabled={cut.busy || repair || !!draft.connectors?.length}
-        onChange={mode => cut.update({ asParts: false, grouping: undefined, groove: mode === 'dovetail' ? { ...initialGroove } : undefined }, 'Change cut mode')} />
+        onChange={mode => cut.update({ asParts: false, grouping: undefined, groove: mode === 'dovetail' ? cut.savedGroove ?? { ...initialGroove, depth: cut.grooveDepth, width: 4*cut.grooveDepth } : undefined }, 'Change cut mode')} />
       {draft.groove && <CutGroovePanel cut={cut}/>}
       <Label className="justify-between">Cut position Z (mm)
         <Input aria-label="Cut position Z" className="w-20 shrink-0 tabular-nums" type="number" step="any"

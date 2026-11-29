@@ -238,6 +238,20 @@ export function SceneE2eProbe({ activeTab, sceneInteraction, glVolumes, previewV
       };
     },
     pointerOwner: () => sceneInteraction.owner,
+    cutGizmoEvidence: () => {
+      const handles: Record<string, number[]> = {};
+      let surface: { depth: number; color: string } | null = null;
+      scene.traverseVisible(object => {
+        if (!(object instanceof THREE.Mesh) || !object.userData.cutHandle) return;
+        handles[object.userData.cutHandle] = object.getWorldPosition(new THREE.Vector3()).toArray();
+        if (object.name === 'Dovetail surface') {
+          object.geometry.computeBoundingBox();
+          surface = { depth: object.geometry.boundingBox.getSize(new THREE.Vector3()).z, color: object.material.color.getHexString() };
+        }
+      });
+      const draft = sceneInteraction.cut.draft;
+      return { handles, surface, center: draft?.center, rotation: draft?.rotation };
+    },
     cutPreviewBounds: () => {
       const bounds = new THREE.Box3();
       scene.traverseVisible(object => {

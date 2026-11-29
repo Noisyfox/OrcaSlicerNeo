@@ -122,11 +122,43 @@ export async function cutGrooveJourney(page: Page) {
   await mode.click();
   await page.getByRole('option', { name: 'Dovetail', exact: true }).click();
   const status=panel.getByTestId('cut-groove-status'), count=panel.getByRole('spinbutton',{name:'Groove count'});
+  const field = (name: string) => panel.getByRole('spinbutton', { name, exact: true });
+  const depth = Number(await field('Depth (mm)').inputValue());
+  expect(depth).toBeGreaterThanOrEqual(1);
+  expect(Number(await field('Width (mm)').inputValue())).toBeCloseTo(depth*4);
+  await expect(field('Clear gap (mm)')).toHaveValue('10');
+  for (const [name, value] of [['Depth (mm)','1'],['Width (mm)','4']]) {
+    await field(name).fill(value); await field(name).press('Enter');
+  }
+  await mode.click(); await page.getByRole('option', { name: 'Planar', exact: true }).click();
+  await mode.click(); await page.getByRole('option', { name: 'Dovetail', exact: true }).click();
+  await expect(field('Depth (mm)')).toHaveValue('1');
+  const evidence = () => page.evaluate(() => (window as any).__orcaE2e.cutGizmoEvidence());
+  await expect.poll(async () => (await evidence()).surface).toEqual({ depth: 1, color: '68b4ed' });
+  expect((await evidence()).handles['move-y']).toBeUndefined();
+  await field('Groove angle (°)').fill('2'); await field('Groove angle (°)').press('Enter');
+  await expect.poll(async () => Object.keys((await evidence()).handles)).toContain('move-y');
+  const canvas = (await page.getByTestId('viewport').locator('canvas[data-engine^="three.js"]').boundingBox())!;
+  await page.evaluate(center => (window as any).__orcaE2e.setCameraView([center[0],center[1],300],center),source.center);
+  for (const [handle, dx, dy] of [['move-x',5,0],['move-y',0,5],['z',7,0]] as const) {
+    const before = await evidence();
+    const point = await page.evaluate(v => (window as any).__orcaE2e.projectWorldToScreen(v), before.handles[handle]);
+    await page.mouse.move(canvas.x+point.x, canvas.y+point.y); await page.mouse.down();
+    await page.mouse.move(canvas.x+point.x+dx*2, canvas.y+point.y+dy*2, { steps: 4 }); await page.mouse.up();
+    await expect.poll(async () => {
+      const after = await evidence();
+      return handle === 'z' ? after.rotation : after.center;
+    }).not.toEqual(handle === 'z' ? before.rotation : before.center);
+    await page.getByTestId('history-undo').click();
+  }
+  await field('Groove angle (°)').fill('0'); await field('Groove angle (°)').press('Enter');
   await expect(status).toHaveText('Mating surfaces ready',{timeout:60_000});
   await expectAssembled();
   await count.fill('100'); await expect(status).toHaveText('Editing groove'); await count.press('Enter');
   await expect(status).toContainText('outside',{timeout:30_000});
   await expect(panel.getByRole('button',{name:'Perform cut'})).toBeDisabled();
+  await expect.poll(async () => (await evidence()).surface?.color).toBe('f65040');
+  await field('Clear gap (mm)').fill('1'); await field('Clear gap (mm)').press('Enter');
   await count.fill('2'); await count.press('Enter');
   await expect(status).toHaveText('Mating surfaces ready',{timeout:60_000});
   await expectAssembled();

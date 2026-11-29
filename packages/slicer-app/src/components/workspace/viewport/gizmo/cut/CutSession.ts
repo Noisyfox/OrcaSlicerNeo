@@ -90,6 +90,8 @@ export class CutSession {
   target: CutTarget | null = null;
   draft: Draft | null = null;
   revision: number | null = null;
+  grooveDepth = 1;
+  savedGroove?: CutGroove;
   busy = false;
   private grooveReply: { key: string; error?: string } | null = null;
   get gestureActive() { return this.start !== null; }
@@ -232,6 +234,7 @@ export class CutSession {
 
   open(target: CutTarget, revision: number | null) {
     this.sectionReply = null; this.pieceSides = null;
+    if (this.remembered?.signature !== target.signature) this.savedGroove = undefined;
     this.target = target;
     this.revision = revision;
     const pose = this.remembered?.signature === target.signature ? this.remembered.pose : target.initial;
@@ -286,6 +289,7 @@ export class CutSession {
     if (!this.start) this.history.record(checkpoint(this.draft, label));
     if (next.groove !== this.draft.groove || next.center !== this.draft.center || next.rotation !== this.draft.rotation)
       this.grooveReply = null;
+    if (this.draft.groove || next.groove) this.savedGroove = next.groove ?? this.draft.groove;
     this.draft = next;
     this.notify();
   }
