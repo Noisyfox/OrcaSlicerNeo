@@ -743,9 +743,9 @@ The named-material fix is deferred to an Orca submodule upgrade.
 
 Step 9 adds single and multiple dovetails. Editing draws the guide immediately.
 On release the Worker validates every groove, then generates both mating meshes
-with the same native operation used for Apply. The viewport separates the
-two preview meshes along the plane normal to expose the mating faces. This
-display displacement is independent of the result orientation and Auto Drop.
+with the same native operation used for Apply. The viewport shows both halves
+in their assembled positions, with a different color for each half.
+The mating surfaces show the configured depth and width tolerances.
 The geometry fixture compares preview and applied vertices and measures the
 flank positions, clear gap and depth/width tolerances. The host journeys exercise
 invalid counts that still fall inside the numeric range but exceed the solid,

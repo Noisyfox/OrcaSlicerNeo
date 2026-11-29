@@ -96,6 +96,12 @@ export async function cutProjectJourney(page: Page, roundtrip: () => Promise<voi
 
 export async function cutGrooveJourney(page: Page) {
   const { panel, objects } = await openCutPrimitive(page);
+  const source = await page.evaluate(() => (window as any).__orcaE2e.selectionBoundsWorld());
+  // The assembled dovetail must preserve the outer faces of the original cube.
+  const expectAssembled = () => expect.poll(() =>
+    page.evaluate(() => (window as any).__orcaE2e.cutPreviewBounds())
+  ).toEqual({ min: source.min.map((n: number) => expect.closeTo(n, 4)),
+    max: source.max.map((n: number) => expect.closeTo(n, 4)) });
   const mode = panel.getByRole('combobox', { name: 'Cut mode' });
   await mode.focus();
   await mode.press('c');
@@ -108,11 +114,13 @@ export async function cutGrooveJourney(page: Page) {
   await page.getByRole('option', { name: 'Dovetail', exact: true }).click();
   const status=panel.getByTestId('cut-groove-status'), count=panel.getByRole('spinbutton',{name:'Groove count'});
   await expect(status).toHaveText('Mating surfaces ready',{timeout:60_000});
+  await expectAssembled();
   await count.fill('100'); await expect(status).toHaveText('Editing groove'); await count.press('Enter');
   await expect(status).toContainText('outside',{timeout:30_000});
   await expect(panel.getByRole('button',{name:'Perform cut'})).toBeDisabled();
   await count.fill('2'); await count.press('Enter');
   await expect(status).toHaveText('Mating surfaces ready',{timeout:60_000});
+  await expectAssembled();
   await panel.getByRole('button',{name:'Perform cut'}).click();
   await expect(objects).toHaveCount(2,{timeout:60_000});
 }

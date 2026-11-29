@@ -238,6 +238,13 @@ export function SceneE2eProbe({ activeTab, sceneInteraction, glVolumes, previewV
       };
     },
     pointerOwner: () => sceneInteraction.owner,
+    cutPreviewBounds: () => {
+      const bounds = new THREE.Box3();
+      scene.traverseVisible(object => {
+        if (object instanceof THREE.Mesh && object.userData.piece) bounds.expandByObject(object, true);
+      });
+      return bounds.isEmpty() ? null : { min: bounds.min.toArray(), max: bounds.max.toArray() };
+    },
     selectionInstanceCount: () => sceneInteraction.selectionInstanceCount,
     // The e2e fixture's instance collection is deterministic, while a
     // headless Electron ray at the far instance can intermittently miss

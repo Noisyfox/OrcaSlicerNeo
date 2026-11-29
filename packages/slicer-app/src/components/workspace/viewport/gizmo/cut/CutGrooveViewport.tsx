@@ -5,7 +5,7 @@ import type { CutGroove, CutPiecesResult, CutSectionRequest } from '@slicer/clie
 import { buildPieceMeshes } from './CutPieceViewport';
 import { CutSectionQueue } from './CutSectionQueue';
 import { grooveSpacing } from './CutGroovePanel';
-import { normalOf, quaternionOf, type CutSession } from './CutSession';
+import { quaternionOf, type CutSession } from './CutSession';
 import { useHistoryNavigationStore } from '@/stores/useHistoryNavigationStore';
 
 function guide(g: CutGroove, radius: number) {
@@ -42,7 +42,6 @@ export function CutGrooveViewport({ cut }: { cut: CutSession }) {
   useEffect(() => () => meshes.forEach(m => { m.geometry.dispose(); m.material.dispose(); }), [meshes]);
   const lines = useMemo(() => guide(groove,target.solidRadius),[groove,target.solidRadius]);
   useEffect(() => () => lines.dispose(), [lines]);
-  const normal = normalOf(pose);
   return <>
     <lineSegments position={pose.center} quaternion={quaternionOf(pose)} geometry={lines} renderOrder={7} raycast={() => {}}>
       <lineBasicMaterial color={cut.groovePreview?.error ? '#f65040' : '#ffe070'} depthTest={false}/>
@@ -50,7 +49,6 @@ export function CutGrooveViewport({ cut }: { cut: CutSession }) {
     {meshes.map(mesh => {
       const upper = mesh.userData.piece.upper;
       mesh.material.color.set(upper ? '#28a5d5' : '#e98536');
-      mesh.position.copy(normal).multiplyScalar((upper ? 1 : -1) * groove.depth);
       return <primitive key={mesh.uuid} object={mesh}/>;
     })}
   </>;
