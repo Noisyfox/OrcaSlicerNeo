@@ -846,12 +846,13 @@ the cut along its normal. With viewport focus, Up and Down move it by +1 mm
 and −1 mm along that same normal, including for vertical cuts.
 [Native keyboard handling](../packages/slicer-wasm/cpp/src/slic3r/GUI/Gizmos/GLGizmosManager.cpp).
 
-The first release includes vertex snapping. Highlight a boundary-edge
-endpoint under the pointer using Measure's screen-space marker and pick
-radius. A plain or Shift-modified left click on the endpoint translates the center by
-`dot(V − C, n) * n`, where `V` is the vertex. The rotation stays fixed.
-A drag starting there keeps its ordinary gesture, and Shift-drag remains
-available for drawing a cut line. Show the line during the drag and apply its plane on release. Releasing Shift first cancels the pending gesture.
+Hold Shift to highlight a boundary-edge endpoint under the pointer using
+Measure's screen-space marker and pick radius. A Shift-left click on the
+endpoint translates the center by `dot(V − C, n) * n` on release, where `V`
+is the vertex. The rotation stays fixed. Plain clicks and drags retain their
+ordinary Cut behavior. Shift-drag draws a cut line, including when the drag
+starts at a vertex. Show the line during the drag and apply its plane on
+release. Releasing Shift first clears the marker and cancels the pending gesture.
 
 For every rotation handle, keep the angular scale at the plane pose captured
 on pointer-down throughout the drag. The next rotation starts from the new pose.

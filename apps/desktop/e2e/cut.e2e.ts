@@ -54,7 +54,7 @@ test('connector placement respects the section and leaves canvas drags to the ca
   finally { await app.close(); }
 });
 
-test('plane gestures preserve plain snap and distinguish Shift click from drawing', async ({}, info) => {
+test('plane gestures require Shift for vertex snapping and distinguish click from drawing', async ({}, info) => {
   const env = { ...process.env, ORCA_E2E:'1', ORCA_E2E_PREFERENCES:info.outputPath('preferences.json') };
   const app = await _electron.launch({ args:['.'], cwd:resolve(__dirname,'..'), env });
   try { await cutDraftJourney(await app.firstWindow()); }

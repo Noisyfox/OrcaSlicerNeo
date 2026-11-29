@@ -59,14 +59,12 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
       return raycaster.ray;
     }
     let drag: { id: number; kind: Handle; pose: CutPose; plane: Plane; axis: Vector3; from: Vector3;
-      x: number; y: number; radius: number; end?: Vector3; moved: boolean; canFlip: boolean } | null = null;
-    let click: { id: number; point: Vector3; x: number; y: number } | null = null;
+      x: number; y: number; radius: number; end?: Vector3; vertex: Vector3 | null; moved: boolean; canFlip: boolean } | null = null;
+    let pointer: PointerEvent | null = null;
     const pick = (event: PointerEvent) => vertices.pick(event, canvas.getBoundingClientRect(), camera);
     const down = (event: PointerEvent) => {
       if (cut.editor || !group.current || !cut.draft || !cut.target || cut.busy || drag || event.button !== 0 ||
           event.altKey || event.ctrlKey || event.metaKey) return;
-      const point = pick(event);
-      if (point) click = { id: event.pointerId, x: event.clientX, y: event.clientY, point };
       const ray = pointerRay(event);
       group.current.updateWorldMatrix(true, true);
       const hits = raycaster.intersectObject(group.current).filter(h => h.object.userData.cutHandle);
@@ -91,7 +89,8 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
       const local = ray.intersectPlane(new Plane().setFromNormalAndCoplanarPoint(normal, center), new Vector3())
         ?.sub(center).applyQuaternion(quaternionOf(pose).invert());
       const canFlip = kind === 'plane' && !!cut.section && !!local && !cutSectionContains(cut.section, local.x, local.y);
-      drag = { moved: false, canFlip, id: event.pointerId, kind, pose, plane, axis, from, x: event.clientX, y: event.clientY, radius: cut.target.radius };
+      setHover(null);
+      drag = { moved: false, vertex: kind === 'line' ? pick(event) : null, canFlip, id: event.pointerId, kind, pose, plane, axis, from, x: event.clientX, y: event.clientY, radius: cut.target.radius };
       const label = kind === 'line' ? 'Draw cut line' :
         translating ? 'Move cut plane' : 'Rotate cut plane';
       if (kind === 'x' || kind === 'y' || kind === 'z') {
@@ -101,8 +100,8 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
       cut.begin(label);
     };
     const move = (event: PointerEvent) => {
+      pointer = event;
       if (cut.editor) return;
-      if (click && Math.hypot(event.clientX - click.x, event.clientY - click.y) > 4) click = null;
       if (!drag) {
         if (group.current && cut.draft && cut.target) {
           pointerRay(event);
@@ -115,10 +114,10 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
             setReadout(`A ${Math.max(0, bounds.max.z-z).toFixed(2)} mm · B ${Math.max(0, z-bounds.min.z).toFixed(2)} mm`);
           } else setReadout(rotation ? `${handle.toUpperCase()} 0°` : '');
         }
-        setHover(event.buttons || event.metaKey || event.ctrlKey || event.altKey ? null : pick(event));
+        setHover(event.shiftKey && !event.buttons && !event.metaKey && !event.ctrlKey && !event.altKey ? pick(event) : null);
         return;
       }
-      if (event.pointerId !== drag.id || click) return;
+      if (event.pointerId !== drag.id) return;
       event.stopImmediatePropagation();
       drag.moved ||= Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 4;
       if (!drag.moved) return;
@@ -159,16 +158,15 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
       if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
     };
     const up = (event: PointerEvent) => {
-      if (cut.draft && click?.id === event.pointerId &&
-          Math.hypot(event.clientX - click.x, event.clientY - click.y) <= 4) {
-        cut.move(click.point.clone().sub(new Vector3(...cut.draft.center)).dot(normalOf(cut.draft)), cut.draft, 'Snap cut plane to vertex');
-        click = null;
-        if (drag) { event.stopImmediatePropagation(); finish(false, 'Snap cut plane to vertex'); }
+      if (!drag || event.pointerId !== drag.id) return;
+      move(event);
+      if (drag.vertex && !drag.moved && event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
+        const { vertex, pose } = drag;
+        cut.move(vertex.clone().sub(new Vector3(...pose.center)).dot(normalOf(pose)), pose, 'Snap cut plane to vertex');
+        event.stopImmediatePropagation();
+        finish(false, 'Snap cut plane to vertex');
         return;
       }
-      click = null;
-      if (event.pointerId !== drag?.id) return;
-      move(event);
       if (drag.kind === 'line' && event.shiftKey && drag.end && cut.target) {
         const drawn = drawnPlane(cut.target.initial, drag.from, drag.end, camera.getWorldDirection(new Vector3()));
         if (drawn) cut.update(drawn);
@@ -176,11 +174,22 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
       if (!drag.moved && drag.canFlip) { cut.flip(); event.stopImmediatePropagation(); finish(false, 'Flip cut plane'); return; }
       event.stopImmediatePropagation(); finish(false);
     };
-    const cancel = () => { click = null; finish(true); };
-    const keyUp = (event: KeyboardEvent) => { if (event.key === 'Shift' && drag?.kind === 'line') cancel(); };
+    const cancel = () => { finish(true); };
+    const clearHover = () => { pointer = null; setHover(null); };
+    const blur = () => { clearHover(); cancel(); };
+    const keyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Shift' && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey &&
+          !cut.editor && !drag && pointer && !pointer.buttons) setHover(pick(pointer));
+    };
+    const keyUp = (event: KeyboardEvent) => {
+      if (event.key !== 'Shift' || event.shiftKey) return;
+      setHover(null);
+      if (drag?.kind === 'line') cancel();
+    };
+    window.addEventListener('keydown', keyDown);
     window.addEventListener('keyup', keyUp);
-    window.addEventListener('blur', cancel);
-    const leave = () => { if (!drag) { setHover(null); setRotationAxis(null); setReadout(''); } };
+    window.addEventListener('blur', blur);
+    const leave = () => { clearHover(); if (!drag) { setRotationAxis(null); setReadout(''); } };
     canvas.addEventListener('pointerleave', leave);
     canvas.addEventListener('pointerdown', down, true);
     canvas.addEventListener('pointermove', move, true);
@@ -189,8 +198,9 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
     canvas.addEventListener('lostpointercapture', cancel);
     return () => {
       cancel();
+      window.removeEventListener('keydown', keyDown);
       window.removeEventListener('keyup', keyUp);
-      window.removeEventListener('blur', cancel);
+      window.removeEventListener('blur', blur);
       canvas.removeEventListener('pointerleave', leave);
       canvas.removeEventListener('pointerdown', down, true);
       canvas.removeEventListener('pointermove', move, true);

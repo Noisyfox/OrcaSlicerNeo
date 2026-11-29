@@ -50,9 +50,15 @@ export async function cutDraftJourney(page: Page) {
     return { ...probe.projectWorldToScreen(max), z: max[2] };
   });
   await page.mouse.click(rect!.x + corner.x, rect!.y + corner.y);
-  await expect(height).toHaveValue(String(Number(corner.z.toFixed(4))));
-  await page.getByTestId('history-undo').click();
   await expect(height).toHaveValue(String(initial));
+  const vertexPixels = () => page.screenshot({ scale: 'css', clip: {
+    x: Math.round(rect!.x + corner.x) - 5, y: Math.round(rect!.y + corner.y) - 5, width: 10, height: 10,
+  } });
+  const plain = await vertexPixels();
+  await page.keyboard.down('Shift');
+  await expect.poll(async () => (await vertexPixels()).equals(plain)).toBe(false);
+  await page.keyboard.up('Shift');
+  await expect.poll(async () => (await vertexPixels()).equals(plain)).toBe(true);
   await page.keyboard.down('Shift');
   await page.mouse.click(rect!.x + corner.x, rect!.y + corner.y);
   await page.keyboard.up('Shift');
@@ -63,9 +69,11 @@ export async function cutDraftJourney(page: Page) {
   await page.mouse.down(); await page.keyboard.up('Shift'); await page.mouse.up();
   await expect(height).toHaveValue(String(initial));
   await page.keyboard.down('Shift');
-  await page.mouse.move(rect!.x + point.x - 32, rect!.y + point.y);
-  await page.mouse.down(); await page.mouse.move(rect!.x + point.x + 32, rect!.y + point.y, { steps: 8 });
+  await page.mouse.move(rect!.x + corner.x, rect!.y + corner.y);
+  await page.mouse.down(); await page.mouse.move(rect!.x + point.x, rect!.y + point.y, { steps: 8 });
   await page.mouse.up(); await page.keyboard.up('Shift');
+  const rotation = await page.evaluate(() => (window as any).__orcaE2e.cutGizmoEvidence().rotation);
+  expect(rotation[8]).toBeCloseTo(0);
   await viewport.focus(); await page.keyboard.press('ArrowUp');
   // A line drawn in the top view defines a vertical plane. The normal step
   // moves that plane horizontally while the center Z field stays fixed.
