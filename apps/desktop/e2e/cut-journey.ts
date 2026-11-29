@@ -30,7 +30,8 @@ export async function cutDraftJourney(page: Page) {
   await expect(height).toHaveValue('9');
   await page.getByTestId('history-undo').click(); await expect(height).toHaveValue('8');
   await page.getByTestId('history-redo').click(); await expect(height).toHaveValue('9');
-  await panel.getByRole('combobox', { name: 'Side A' }).selectOption('discard');
+  await panel.getByRole('combobox', { name: 'Side A' }).click();
+  await page.getByRole('option', { name: 'Discard', exact: true }).click();
   await panel.getByRole('checkbox', { name: 'Cut to parts' }).check();
   await expect(panel.getByRole('combobox', { name: /^Side / })).toHaveCount(0);
   await page.getByTestId('gizmo-btn-move').click(); await page.getByTestId('gizmo-btn-cut').click();
@@ -95,7 +96,16 @@ export async function cutProjectJourney(page: Page, roundtrip: () => Promise<voi
 
 export async function cutGrooveJourney(page: Page) {
   const { panel, objects } = await openCutCube(page);
-  await panel.getByRole('combobox',{name:'Cut mode'}).selectOption('dovetail');
+  const mode = panel.getByRole('combobox', { name: 'Cut mode' });
+  await mode.focus();
+  await mode.press('c');
+  await expect(panel).toBeVisible();
+  await mode.press('Enter');
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('listbox')).toBeHidden();
+  await mode.click();
+  await page.getByRole('option', { name: 'Dovetail', exact: true }).click();
   const status=panel.getByTestId('cut-groove-status'), count=panel.getByRole('spinbutton',{name:'Groove count'});
   await expect(status).toHaveText('Mating surfaces ready',{timeout:60_000});
   await count.fill('100'); await expect(status).toHaveText('Editing groove'); await count.press('Enter');
@@ -118,14 +128,15 @@ export async function cutConnectorHistoryJourney(page: Page) {
   });
   const rect = (await viewport.locator('canvas[data-engine^="three.js"]').boundingBox())!;
   await page.mouse.click(rect.x+center.x, rect.y+center.y);
-  await editor.getByRole('combobox',{name:'Type',exact:true}).selectOption('dowel');
+  await editor.getByRole('combobox',{name:'Type',exact:true}).click();
+  await page.getByRole('option', { name: 'Dowel', exact: true }).click();
   await editor.getByRole('button',{name:'Confirm'}).click();
   await panel.getByRole('button',{name:'Connectors (1)'}).click();
   const undo = page.getByTestId('history-undo');
   await expect(undo).toBeDisabled();
   await editor.getByRole('button', { name: 'Remove all' }).click();
   await undo.click();
-  await expect(editor.getByRole('combobox', { name: 'Type', exact: true })).toHaveValue('dowel');
+  await expect(editor.getByRole('combobox', { name: 'Type', exact: true })).toContainText('Dowel');
   await expect(undo).toBeDisabled();
   await editor.getByRole('button',{name:'Cancel'}).click();
   await expect(panel.getByRole('button',{name:'Connectors (1)'})).toBeVisible();

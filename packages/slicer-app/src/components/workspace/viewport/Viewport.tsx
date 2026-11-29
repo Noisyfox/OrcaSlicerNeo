@@ -260,6 +260,8 @@ export function Viewport({ activeTab, glVolumes, toolpath, projectionStatus = 'n
         return;
       }
       if (sceneInteraction.gizmo === 'cut') {
+        // Dropdown navigation and typeahead belong to the focused control.
+        if (event.defaultPrevented || target?.closest('[role="combobox"], [role="listbox"], [role="dialog"]')) return;
         if (key === 'escape') {
           if (sceneInteraction.cut.editor) sceneInteraction.cut.endConnectorEdit(false);
           else if (!sceneInteraction.cut.busy) { sceneInteraction.cut.close(false); sceneInteraction.closeGizmo(); }

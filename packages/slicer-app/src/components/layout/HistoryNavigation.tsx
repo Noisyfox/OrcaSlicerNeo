@@ -42,7 +42,7 @@ export function HistoryNavigation({ activeTab, coordinator }: {
         };
         return (
           <ContextMenu key={direction} disabled={disabled || entries.length === 0}>
-            <TooltipFor content={`${label} · Right-click for history`} disabled={disabled}>
+            <TooltipFor content={entries.length ? `${label} · Right-click for history` : label} disabled={disabled}>
               <ContextMenuTrigger
                 onContextMenuCapture={(event) => {
                   if (disabled || entries.length === 0) event.preventDefault();

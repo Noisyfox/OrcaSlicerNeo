@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import type { CutGroove } from '@slicer/client';
 import type { CutSession } from './CutSession';
 
@@ -14,8 +16,8 @@ function Field({ cut, field, label }: { cut: CutSession; field: keyof CutGroove;
   const value = cut.draft!.groove![field];
   const [text, setText] = useState(String(value));
   useEffect(() => setText(String(value)), [value]);
-  return <label className="flex justify-between">{label}
-    <input aria-label={label} className="w-20 rounded border px-1" type="number" step={field === 'count' ? 1 : 'any'}
+  return <Label className="justify-between">{label}
+    <Input aria-label={label} className="w-20 shrink-0 tabular-nums" type="number" step={field === 'count' ? 1 : 'any'}
       disabled={field === 'gap' && cut.draft!.groove!.count === 1} value={text}
       onFocus={() => cut.begin()} onChange={event => {
         const input = event.currentTarget;
@@ -23,17 +25,17 @@ function Field({ cut, field, label }: { cut: CutSession; field: keyof CutGroove;
         if (Number.isFinite(input.valueAsNumber)) cut.update({ groove:{ ...cut.draft!.groove!, [field]:input.valueAsNumber } });
       }} onBlur={() => { setText(String(cut.draft?.groove?.[field] ?? value)); cut.finish(); }}
       onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}/>
-  </label>;
+  </Label>;
 }
 
 export function CutGroovePanel({ cut }: { cut: CutSession }) {
   const groove = cut.draft!.groove!;
-  return <div className="space-y-1">
+  return <div className="space-y-2">
     {([['count','Groove count'],['depth','Depth (mm)'],['width','Width (mm)'],['flankAngle','Flank angle (°)'],
       ['angle','Groove angle (°)'],['depthTolerance','Depth tolerance (mm)'],['widthTolerance','Width tolerance (mm)'],
       ['gap','Clear gap (mm)']] as const).map(([field,label]) => <Field key={field} cut={cut} field={field} label={label}/>)}
-    {groove.count > 1 && <p>Spacing {grooveSpacing(groove, cut.target!.solidRadius).toFixed(2)} mm</p>}
-    <p data-testid="cut-groove-status" role="status">{cut.gestureActive ? 'Editing groove' : cut.groovePreview ?
+    {groove.count > 1 && <p className="text-muted-foreground tabular-nums">Spacing {grooveSpacing(groove, cut.target!.solidRadius).toFixed(2)} mm</p>}
+    <p data-testid="cut-groove-status" role="status" className={cut.groovePreview?.error && !cut.gestureActive ? 'text-destructive' : 'text-muted-foreground'}>{cut.gestureActive ? 'Editing groove' : cut.groovePreview ?
       cut.groovePreview.error || 'Mating surfaces ready' : 'Computing mating surfaces…'}</p>
   </div>;
 }
