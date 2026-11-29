@@ -1,5 +1,6 @@
+import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BufferGeometry, BufferAttribute, DoubleSide, Mesh, MeshBasicMaterial, Raycaster } from 'three';
+import { BufferGeometry, BufferAttribute, DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { acceleratedRaycast } from 'three-mesh-bvh';
 import { usePlatform } from '@orca/platform-contract';
 import type { CutPiecesResult } from '@slicer/client';
@@ -33,7 +34,16 @@ export function CutPieceViewport({ cut }: { cut: CutSession }) {
     [center, rotation, target]);
   const [meshes, setMeshes] = useState<ReturnType<typeof buildPieceMeshes>>([]);
   const loader = useRef<(() => Promise<ReturnType<typeof buildPieceMeshes>>) | null>(null);
-  const assigned = !!group;
+  const editing = !!cut.editor;
+  const assigned = !!group || editing;
+  const view = useMemo(() => new Vector3(), []);
+  const pose = cut.previewDraft!;
+  const normal = useMemo(() => normalOf(pose), [pose.rotation]);
+  const flipped = normal.dot(normalOf(source)) < 0;
+  useFrame(({ camera }) => {
+    const front = camera.getWorldDirection(view).dot(normal) < 0.05;
+    for (const mesh of meshes) mesh.visible = !editing || mesh.userData.showUpper !== front;
+  });
   useEffect(() => {
     let active = true, owned: ReturnType<typeof buildPieceMeshes> = [];
     let pending: Promise<typeof owned> | undefined;
@@ -67,11 +77,14 @@ export function CutPieceViewport({ cut }: { cut: CutSession }) {
     };
   }, [source, runtime, revision, cut]);
   useEffect(() => { if (assigned) void loader.current?.(); }, [assigned, source, revision]);
-  if (!group) return null;
-  const flipped = normalOf(draft).dot(normalOf(group)) < 0;
+  if (!assigned) return null;
   return <>{meshes.map(mesh => {
     const { id, upper } = mesh.userData.piece;
-    mesh.material.color.set(((upper !== flipped) !== group.toggled.includes(id)) ? '#28a5d5' : '#e98536');
+    mesh.userData.showUpper = (upper !== flipped) !== !!group?.toggled.includes(id);
+    mesh.material.color.set(mesh.userData.showUpper ? '#28a5d5' : '#e98536');
+    mesh.material.opacity = editing ? 1 : 0.85;
+    mesh.material.transparent = !editing;
+    mesh.material.depthWrite = editing;
     return <primitive key={mesh.uuid} object={mesh}/>;
   })}</>;
 }

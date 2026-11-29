@@ -20,7 +20,7 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
   const { gl, camera, viewport, size, invalidate } = useThree();
   const group = useRef<Group>(null);
   const active = scene.gizmo === 'cut';
-  const cut = scene.cut, draft = cut.draft, target = cut.target;
+  const cut = scene.cut, draft = cut.previewDraft, target = cut.target;
   useLayoutEffect(() => {
     if (target) cut.grooveDepth = Math.max(1, 16 * viewport.getCurrentViewport(camera, new Vector3(...target.initial.center)).height / size.height);
   }, [target, cut, camera]); // Capture zoom when the reference instance is opened.
@@ -197,10 +197,10 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
   return <>
     {!draft.groove && <CutPieceViewport cut={cut}/>}
     {draft.groove ? <CutGrooveViewport cut={cut}/> : <CutPreview cut={cut} target={target} pose={draft} revision={cut.revision} volumes={volumes}/>}
-    {hover && <ScreenMarker position={hover.toArray()} color="#72e8ff"/>}
-    {readout && <Html position={draft.center} style={{ pointerEvents: 'none' }}><span className="whitespace-nowrap rounded bg-popover px-2 py-1 text-xs text-popover-foreground">{readout}</span></Html>}
+    {!cut.editor && hover && <ScreenMarker position={hover.toArray()} color="#72e8ff"/>}
+    {!cut.editor && readout && <Html position={draft.center} style={{ pointerEvents: 'none' }}><span className="whitespace-nowrap rounded bg-popover px-2 py-1 text-xs text-popover-foreground">{readout}</span></Html>}
     {line && <Line points={line} color="white" depthTest={false} renderOrder={10} />}
-    <group visible={!line} ref={group} position={draft.center} quaternion={quaternionOf(draft)}>
+    <group visible={!line && !cut.editor} ref={group} position={draft.center} quaternion={quaternionOf(draft)}>
     {draft.groove ? <CutGrooveSurface cut={cut}/> : <mesh userData={{ cutHandle: 'plane' }} renderOrder={2}><planeGeometry args={[r*2,r*2]}/>
       <meshBasicMaterial transparent opacity={0.18} color="#68b4ed" depthWrite={false} side={DoubleSide}/></mesh>}
     <mesh position={[0,0,r*0.52]} rotation={[Math.PI/2,0,0]} userData={{ cutHandle: 'translate' }} renderOrder={4}>

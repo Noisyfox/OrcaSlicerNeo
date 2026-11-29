@@ -36,6 +36,7 @@ export function CutConnectorPanel({ cut }: { cut: CutSession }) {
       <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => cut.removeConnectors(false)}>Remove</Button>
         <Button size="sm" variant="outline" onClick={() => cut.removeConnectors(true)}>Remove all</Button></div>
     </>}
+    {!!items.length && <Button size="sm" variant="outline" onClick={() => cut.flip()}>Flip plane</Button>}
     {!!cut.invalidConnectors?.length && <p role="alert" className="text-destructive">Outside the usable section or overlapping: {cut.invalidConnectors.map(i => i+1).join(', ')}</p>}
     <div className="flex gap-2"><Button size="sm" disabled={!cut.connectorsReady} onClick={() => cut.endConnectorEdit(true)}>Confirm</Button>
       <Button size="sm" variant="outline" onClick={() => cut.endConnectorEdit(false)}>Cancel</Button></div>

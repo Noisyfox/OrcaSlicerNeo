@@ -9,7 +9,7 @@ import { matrixFromTransform } from '../../transformDeltaMath';
 
 export type CutPose = Pick<CutRequest, 'center' | 'rotation'>;
 type Draft = CutPose & Pick<CutRequest, 'upper' | 'lower' | 'asParts' | 'grouping' | 'connectors' | 'groove'>;
-type ConnectorLayout = { items: CutConnector[]; selected: number };
+type ConnectorLayout = { items: CutConnector[]; selected: number; rotation: CutPose['rotation'] };
 type ConnectorVisit = {
   layout: ConnectorLayout;
   history: CutEditHistory<ConnectorLayout>;
@@ -106,17 +106,21 @@ export class CutSession {
   }
   private connectorVisit: ConnectorVisit | null = null;
   get editor() { return this.connectorVisit?.layout ?? null; }
+  get previewDraft() {
+    return this.draft && this.editor && this.editor.rotation !== this.draft.rotation
+      ? { ...this.draft, rotation: this.editor.rotation } : this.draft;
+  }
   private validation: { pose: CutPose; grouping: Draft['grouping']; list: CutConnector[]; invalid: number[] } | null = null;
   get connectors() { return this.editor?.items ?? this.draft?.connectors; }
   get invalidConnectors() {
     const v = this.validation;
     return v && v.list === this.connectors && v.pose.center === this.draft?.center &&
-      v.pose.rotation === this.draft.rotation && v.grouping === this.draft.grouping ? v.invalid : null;
+      v.pose.rotation === this.previewDraft?.rotation && v.grouping === this.draft.grouping ? v.invalid : null;
   }
   get connectorsReady() { return !this.connectors?.length || this.invalidConnectors?.length === 0; }
   validateConnectors(pose: CutPose, list: CutConnector[], invalid: number[]) {
-    if (this.connectors !== list || pose.center !== this.draft?.center || pose.rotation !== this.draft?.rotation) return;
-    this.validation = { pose, grouping: this.draft.grouping, list, invalid }; this.emit();
+    if (this.connectors !== list || pose.center !== this.draft?.center || pose.rotation !== this.previewDraft?.rotation) return;
+    this.validation = { pose, grouping: this.draft?.grouping, list, invalid }; this.emit();
   }
   private sectionReply: { pose: CutPose; grouping: Draft['grouping']; section: CutSection } | null = null;
   setSection(pose: CutPose, grouping: Draft['grouping'], section: CutSection) {
@@ -124,7 +128,7 @@ export class CutSession {
     this.emit();
   }
   get section() {
-    const r = this.sectionReply, d = this.draft;
+    const r = this.sectionReply, d = this.previewDraft;
     return d && r && r.pose.center === d.center && r.pose.rotation === d.rotation && r.grouping === d.grouping ? r.section : null;
   }
   private pieceSides: { pose: CutPose; pieces: { id: number; upper: boolean }[] } | null = null;
@@ -152,7 +156,7 @@ export class CutSession {
     if (!this.draft || !this.bothGroups || this.start || this.connectorVisit || this.draft.asParts || this.draft.groove || this.busy ||
         this.draft.upper === 'discard' || this.draft.lower === 'discard') return;
     this.connectorVisit = {
-      layout: { items: this.draft.connectors ?? [], selected: 0 },
+      layout: { items: this.draft.connectors ?? [], selected: 0, rotation: this.draft.rotation },
       history: new CutEditHistory(), start: null,
     };
     this.notify();
@@ -192,7 +196,7 @@ export class CutSession {
     const { items, selected } = this.editor;
     const template = items[selected] ?? { type: 'plug', shape: 'circle', style: 'prism',
       diameter: 4, depth: 3, diameterTolerance: 0.2, depthTolerance: 0.1, angle: 0 } as const;
-    this.setConnectorLayout({ selected: items.length, items: [...items, { ...template, position }] }, 'Add connector');
+    this.setConnectorLayout({ ...this.editor, selected: items.length, items: [...items, { ...template, position }] }, 'Add connector');
   }
   changeConnector(patch: Partial<CutConnector>, label = 'Edit connector') {
     if (!this.editor) return;
@@ -203,20 +207,20 @@ export class CutSession {
     if (JSON.stringify(changed) === JSON.stringify(current)) return;
     const next = items.slice();
     next[selected] = changed;
-    this.setConnectorLayout({ selected, items: next }, label);
+    this.setConnectorLayout({ ...this.editor, selected, items: next }, label);
   }
   removeConnectors(all: boolean) {
     if (!this.editor?.items.length) return;
     const { items, selected } = this.editor;
     const next = all ? [] : items.filter((_, i) => i !== selected);
-    this.setConnectorLayout({ items: next, selected: Math.max(0, Math.min(selected, next.length - 1)) },
+    this.setConnectorLayout({ ...this.editor, items: next, selected: Math.max(0, Math.min(selected, next.length - 1)) },
       all ? 'Remove all connectors' : 'Remove connector');
   }
   endConnectorEdit(confirm: boolean) {
     if (!this.editor || (confirm && !this.connectorsReady)) return;
-    const { items } = this.editor;
+    const { items, rotation } = this.editor;
     this.connectorVisit = null;
-    if (confirm) this.update({ connectors: items.length ? items : undefined }, 'Confirm connectors');
+    if (confirm) this.update({ rotation, connectors: items.length ? items : undefined }, 'Confirm connectors');
     this.notify();
   }
   pickPiece: ((ray: Ray) => void) | null = null;
@@ -322,8 +326,11 @@ export class CutSession {
     if (pose) this.update({ center: new Vector3(...pose.center).addScaledVector(normalOf(pose), distance).toArray() }, label);
   }
   flip() {
-    if (this.draft) this.update({ rotation: rotationOf(quaternionOf(this.draft)
-      .multiply(new Quaternion().setFromAxisAngle(new Vector3(1,0,0), Math.PI))) }, 'Flip cut plane');
+    const pose = this.previewDraft;
+    if (!pose) return;
+    const rotation = rotationOf(quaternionOf(pose).multiply(new Quaternion().setFromAxisAngle(new Vector3(1,0,0), Math.PI)));
+    if (this.editor) this.setConnectorLayout({ ...this.editor, rotation }, 'Flip cut plane');
+    else this.update({ rotation }, 'Flip cut plane');
   }
   setRevision(target: CutTarget, revision: number) {
     if (this.target === target && this.revision === null) { this.revision = revision; this.notify(); }

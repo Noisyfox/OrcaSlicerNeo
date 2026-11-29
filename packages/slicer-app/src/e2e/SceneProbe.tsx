@@ -249,8 +249,10 @@ export function SceneE2eProbe({ activeTab, sceneInteraction, glVolumes, previewV
           surface = { depth: object.geometry.boundingBox.getSize(new THREE.Vector3()).z, color: object.material.color.getHexString() };
         }
       });
-      const draft = sceneInteraction.cut.draft;
-      return { handles, surface, center: draft?.center, rotation: draft?.rotation };
+      const cut = sceneInteraction.cut, draft = cut.previewDraft;
+      const visibleSides: boolean[] = [];
+      scene.traverseVisible(obj => { if (obj.userData.piece) visibleSides.push(obj.userData.showUpper); });
+      return { handles, surface, visibleSides, connectors: cut.connectors, center: draft?.center, rotation: draft?.rotation };
     },
     cutPreviewBounds: () => {
       const bounds = new THREE.Box3();

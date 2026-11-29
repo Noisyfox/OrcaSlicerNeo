@@ -66,7 +66,7 @@ export function CutPreview({ target, pose, revision, volumes, cut }: {
   useEffect(() => () => material.dispose(), [material]);
   return <>
     <CutConnectorViewport cut={cut} section={contours} />
-    {volumes.map(v => <mesh key={v.buffer.volumeId} geometry={v.geometry} material={material} dispose={null}
+    {!cut.editor && volumes.map(v => <mesh key={v.buffer.volumeId} geometry={v.geometry} material={material} dispose={null}
       matrixAutoUpdate={false} matrix={matrixFromTransform(v.instanceTransform).multiply(matrixFromTransform(v.volumeTransform))}
       renderOrder={1} raycast={noRaycast}/>)}
     {section && <lineSegments position={pose.center} quaternion={quaternionOf(pose)} geometry={section} renderOrder={5} raycast={noRaycast}>

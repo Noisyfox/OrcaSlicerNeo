@@ -255,6 +255,15 @@ export async function cutConnectorPointerJourney(page: Page) {
   };
   const undo = page.getByTestId('history-undo');
   const [, outside, hole] = await points();
+  const evidence = () => page.evaluate(() => (window as any).__orcaE2e.cutGizmoEvidence());
+  await expect.poll(async () => (await evidence()).visibleSides).toEqual([false]);
+  expect((await evidence()).handles).toEqual({});
+  await page.evaluate(() => {
+    const probe = (window as any).__orcaE2e, {center} = probe.selectionBoundsWorld();
+    probe.setCameraView([center[0],center[1],center[2]-95],center);
+  });
+  await expect.poll(async () => (await evidence()).visibleSides).toEqual([true]);
+  await points();
   for (const p of [outside, hole]) {
     await page.mouse.click(p.x, p.y);
     await expect(editor).toBeVisible();
@@ -280,7 +289,9 @@ export async function cutConnectorPointerJourney(page: Page) {
   await page.mouse.move(inside.x, inside.y);
   await page.mouse.down();
   await page.mouse.move(inside.x + 14, inside.y + 6, { steps: 6 });
-  await page.mouse.up();
+  const lastValid = (await evidence()).connectors[0].position;
+  await page.mouse.move(hole.x,hole.y); await page.mouse.up();
+  expect((await evidence()).connectors[0].position).toEqual(lastValid);
   await expect(undo).toHaveAccessibleName('Undo Move connector');
   expect(await cameraTravel(beforeDrag.position)).toBeLessThan(0.00001);
   await undo.click();
@@ -292,5 +303,13 @@ export async function cutConnectorPointerJourney(page: Page) {
   }
   await expect(editor.getByRole('button', { name: 'Confirm' })).toBeEnabled();
   await editor.getByRole('button', { name: 'Confirm' }).click();
-  await expect(panel.getByRole('button', { name: 'Connectors (1)' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Connectors (1)' }).click();
+  const rotation = (await evidence()).rotation;
+  await editor.getByRole('button',{name:'Flip plane'}).click();
+  await expect.poll(async () => (await evidence()).rotation).not.toEqual(rotation);
+  await undo.click();
+  expect((await evidence()).rotation).toEqual(rotation);
+  await editor.getByRole('button',{name:'Flip plane'}).click();
+  await editor.getByRole('button',{name:'Cancel'}).click();
+  expect((await evidence()).rotation).toEqual(rotation);
 }

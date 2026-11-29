@@ -14,15 +14,15 @@ export function CutConnectorViewport({ cut, section }: { cut: CutSession; sectio
     const canvas = gl.domElement, picker = new Raycaster();
     let press: { id: number; x: number; y: number; index: number | null; moved: boolean } | null = null;
     function point(e: PointerEvent) {
-      if (!cut.draft) return null;
+      if (!cut.previewDraft) return null;
       const rect = canvas.getBoundingClientRect();
       picker.setFromCamera(new Vector2(2*(e.clientX-rect.left)/rect.width-1, 1-2*(e.clientY-rect.top)/rect.height), camera);
-      return picker.ray.intersectPlane(new Plane().setFromNormalAndCoplanarPoint(normalOf(cut.draft),
-        new Vector3(...cut.draft.center)), new Vector3());
+      return picker.ray.intersectPlane(new Plane().setFromNormalAndCoplanarPoint(normalOf(cut.previewDraft),
+        new Vector3(...cut.previewDraft.center)), new Vector3());
     }
     function inside(p: Vector3) {
-      if (!cut.draft || !contours.current) return false;
-      const local = p.clone().sub(new Vector3(...cut.draft.center)).applyQuaternion(quaternionOf(cut.draft).invert());
+      if (!cut.previewDraft || !contours.current) return false;
+      const local = p.clone().sub(new Vector3(...cut.previewDraft.center)).applyQuaternion(quaternionOf(cut.previewDraft).invert());
       return cutSectionContains(contours.current, local.x, local.y);
     }
     const down = (e: PointerEvent) => {
@@ -45,7 +45,7 @@ export function CutConnectorViewport({ cut, section }: { cut: CutSession; sectio
       if (press.index === null) return;
       e.stopImmediatePropagation();
       const p = point(e);
-      if (press.moved && p) cut.changeConnector({ position: p.toArray() });
+      if (press.moved && p && inside(p)) cut.changeConnector({ position: p.toArray() });
     };
     const release = (cancel: boolean) => {
       if (!press) return;
@@ -83,14 +83,14 @@ export function CutConnectorViewport({ cut, section }: { cut: CutSession; sectio
       window.removeEventListener('blur',blur);
     };
   }, [cut, editing, camera, gl]);
-  if (!cut.draft) return null;
-  const q = quaternionOf(cut.draft);
+  if (!cut.previewDraft) return null;
+  const q = quaternionOf(cut.previewDraft);
   return <group ref={group}>{cut.connectors?.map((c,i) =>
     <group key={i} position={c.position} quaternion={q}><group rotation={[0,0,-c.angle*Math.PI/180]}>
       <mesh position={[0,0,c.type === 'dowel' ? 0 : c.depth/2]} rotation={[Math.PI/2,0,0]} userData={{ connector:i }} renderOrder={6}>
         <cylinderGeometry args={[c.diameter*(c.style === 'frustum' ? 0.38 : 0.5),c.diameter/2,
-          c.type === 'dowel' ? c.depth*2 : c.depth, { triangle:3, square:4, hexagon:6, circle:48 }[c.shape]]}/>
+          c.type === 'dowel' ? (editing && c.style === 'prism' ? 0.05 : c.depth*2) : c.depth, { triangle:3, square:4, hexagon:6, circle:48 }[c.shape]]}/>
         <meshBasicMaterial color={cut.invalidConnectors?.includes(i) ? '#e74639' : cut.editor?.selected === i ? '#ffce55' : '#63b45a'}
-          depthTest={false} transparent opacity={0.88}/>
+          depthTest={editing} transparent opacity={0.88}/>
       </mesh></group></group>)}</group>;
 }
