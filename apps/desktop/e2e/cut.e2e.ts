@@ -1,4 +1,4 @@
-import { cutDowelVisibilityJourney } from './cut-dowel-visibility';
+import { cutConnectorVisibilityJourney } from './cut-connector-visibility';
 import { cutConnectorSelectionJourney, cutGrooveGestureJourney, cutPlacementJourney, cutRotationScaleJourney, cutSnapJourney } from './cut-parity-journey';
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
@@ -88,6 +88,8 @@ test('rotation scale stays fixed throughout each X, Y and dovetail rotation', as
   await runCutJourney(info, cutRotationScaleJourney);
 });
 
-test('dowel stays visible on the cut cap and in the confirmed preview', async ({}, info) => {
-  await runCutJourney(info, cutDowelVisibilityJourney);
-});
+for (const variant of ['Plug prism', 'Plug frustum', 'Dowel', 'Snap'] as const) {
+  test(`${variant} stays visible from both sides of the cut and after confirmation`, async ({}, info) => {
+    await runCutJourney(info, page => cutConnectorVisibilityJourney(page, variant));
+  });
+}
