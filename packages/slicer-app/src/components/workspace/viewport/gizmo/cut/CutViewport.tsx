@@ -33,7 +33,8 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
   const vertices = useMemo(() => new CutVertices(volumes), [volumes]);
   useEffect(() => () => vertices.dispose(), [vertices]);
   const [hover, setHover] = useState<Vector3 | null>(null);
-  const [rotationAxis, setRotationAxis] = useState<string | null>(null);
+  const [rotationAxis, setRotationAxis] = useState<'x' | 'y' | 'z' | null>(null);
+  const [rotationStart, setRotationStart] = useState<CutPose | null>(null);
   const ticks = useMemo(() => {
     const points: number[] = [];
     for (let i = 0; i < 72; i++) {
@@ -93,6 +94,10 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
       drag = { moved: false, canFlip, id: event.pointerId, kind, pose, plane, axis, from, x: event.clientX, y: event.clientY, radius: cut.target.radius };
       const label = kind === 'line' ? 'Draw cut line' :
         translating ? 'Move cut plane' : 'Rotate cut plane';
+      if (kind === 'x' || kind === 'y' || kind === 'z') {
+        setRotationAxis(kind);
+        setRotationStart(pose);
+      } else setRotationAxis(null);
       cut.begin(label);
     };
     const move = (event: PointerEvent) => {
@@ -148,6 +153,7 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
       if (!drag) return;
       const id = drag.id;
       drag = null;
+      setRotationStart(null); setRotationAxis(null);
       setLine(null); setReadout('');
       cut.finish(cancel, label); scene.releaseExternalPointer();
       if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
@@ -174,7 +180,7 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
     const keyUp = (event: KeyboardEvent) => { if (event.key === 'Shift' && drag?.kind === 'line') cancel(); };
     window.addEventListener('keyup', keyUp);
     window.addEventListener('blur', cancel);
-    const leave = () => { setHover(null); setRotationAxis(null); setReadout(''); };
+    const leave = () => { if (!drag) { setHover(null); setRotationAxis(null); setReadout(''); } };
     canvas.addEventListener('pointerleave', leave);
     canvas.addEventListener('pointerdown', down, true);
     canvas.addEventListener('pointermove', move, true);
@@ -195,6 +201,7 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
   }, [active, camera, gl, cut, scene, vertices]);
   if (!active || !draft || !target) return null;
   const r = target.solidRadius/2;
+  const scalePose = rotationStart ?? draft;
   return <>
     {!draft.groove && <CutPieceViewport cut={cut}/>}
     {draft.groove && <CutGrooveViewport cut={cut}/>}
@@ -202,6 +209,14 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
     {!cut.editor && hover && <ScreenMarker position={hover.toArray()} color="#72e8ff"/>}
     {!cut.editor && readout && <Html position={draft.center} style={{ pointerEvents: 'none' }}><span className="whitespace-nowrap rounded bg-popover px-2 py-1 text-xs text-popover-foreground">{readout}</span></Html>}
     {line && <Line points={line} color="white" depthTest={false} renderOrder={10} />}
+    {rotationAxis && !cut.editor && !line &&
+      <group position={scalePose.center} quaternion={quaternionOf(scalePose)}>
+        <lineSegments name="Cut rotation scale" geometry={ticks} scale={r}
+          rotation={rotationAxis === 'x' ? [0,Math.PI/2,0] : rotationAxis === 'y' ? [Math.PI/2,0,0] : [0,0,0]}
+          raycast={() => {}} renderOrder={5}>
+          <lineBasicMaterial color="white" depthTest={false}/>
+        </lineSegments>
+      </group>}
     <group visible={!line && !cut.editor} ref={group} position={draft.center} quaternion={quaternionOf(draft)}>
     {draft.groove ? <CutGrooveSurface cut={cut}/> : <mesh userData={{ cutHandle: 'plane' }} renderOrder={2}><planeGeometry args={[target.radius*2,target.radius*2]}/>
       <meshBasicMaterial transparent opacity={0.18} color="#68b4ed" depthWrite={false} side={DoubleSide}/></mesh>}
@@ -224,8 +239,6 @@ export function CutViewport({ scene }: { scene: SceneInteractionController }) {
         <sphereGeometry args={[r*.065,16,12]}/><meshBasicMaterial color="#2898ed" depthTest={false}/>
       </mesh>
     </>}
-    {rotationAxis && <lineSegments scale={r} rotation={rotationAxis === 'x' ? [0,Math.PI/2,0] : rotationAxis === 'y' ? [Math.PI/2,0,0] : [0,0,0]} geometry={ticks} raycast={() => {}} renderOrder={5}>
-      <lineBasicMaterial color="white" depthTest={false}/></lineSegments>}
     {(['x','y'] as const).map(axis => <mesh key={axis} rotation={axis === 'x' ? [0,Math.PI/2,0] : [Math.PI/2,0,0]}
       userData={{ cutHandle: axis }} renderOrder={3}>
       <torusGeometry args={[r*0.85,r*0.035,8,80]}/>

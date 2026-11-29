@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { Matrix3, Vector3 } from 'three';
 import { openCutPrimitive } from './cut-journey';
 
 export async function cutPlacementJourney(page: Page) {
@@ -161,4 +162,49 @@ export async function cutGrooveGestureJourney(page: Page) {
   const distance = (await evidence()).center[0]-center[0];
   expect(Math.abs(distance)).toBeGreaterThan(0);
   expect(distance).toBeCloseTo(Math.round(distance),6);
+}
+
+export async function cutRotationScaleJourney(page: Page) {
+  const { viewport, panel } = await openCutPrimitive(page);
+  const rect = (await viewport.locator('canvas[data-engine^="three.js"]').boundingBox())!;
+  const bounds = await page.evaluate(() => (window as any).__orcaE2e.selectionBoundsWorld());
+  const arm = Math.hypot(...bounds.size)/4;
+  const center = new Vector3().fromArray(bounds.center);
+  const evidence = () => page.evaluate(() => (window as any).__orcaE2e.cutGizmoEvidence());
+  const movePointer = async (world: Vector3) => {
+    const p = await page.evaluate(v => (window as any).__orcaE2e.projectWorldToScreen(v), world.toArray());
+    await page.mouse.move(rect.x+p.x, rect.y+p.y, {steps: 4});
+  };
+
+  // Keep each rotation so the next scale must start in the new, tilted frame.
+  for (const axis of ['x', 'y', 'z'] as const) {
+    if (axis === 'z') {
+      await panel.getByRole('combobox', {name:'Cut mode'}).click();
+      await page.getByRole('option', {name:'Dovetail', exact:true}).click();
+    }
+    const before = await evidence();
+    const basis = new Matrix3().fromArray(before.rotation);
+    const normal = new Vector3().setComponent({x:0, y:1, z:2}[axis], 1).applyMatrix3(basis);
+    const eye = center.clone().addScaledVector(normal, 140);
+    await page.evaluate(([eye, target]) => (window as any).__orcaE2e.setCameraView(eye,target), [eye.toArray(),center.toArray()]);
+    const radial = axis === 'z' ? new Vector3(0,-1,0)
+      : axis === 'x' ? new Vector3(0,0.6,0.8) : new Vector3(0.6,0,0.8);
+    radial.applyMatrix3(basis);
+    await movePointer(center.clone().addScaledVector(radial, arm * (axis === 'z' ? 1.75 : 0.85)));
+    await page.mouse.down();
+    const scale = (await evidence()).rotationScale;
+    expect(scale, axis).not.toBeNull();
+    // Local Z of the rendered tick geometry is its world-space rotation axis.
+    expect(Math.abs(new Vector3().fromArray(scale,8).normalize().dot(normal))).toBeCloseTo(1,6);
+    let lastRotation = before.rotation;
+    for (const degrees of [20, 40]) {
+      const to = radial.clone().applyAxisAngle(normal, degrees*Math.PI/180);
+      await movePointer(center.clone().addScaledVector(to, arm));
+      await expect.poll(async () => (await evidence()).rotation).not.toEqual(lastRotation);
+      const during = await evidence();
+      expect(during.rotationScale, axis).toEqual(scale);
+      lastRotation = during.rotation;
+    }
+    await page.mouse.up();
+  }
 }

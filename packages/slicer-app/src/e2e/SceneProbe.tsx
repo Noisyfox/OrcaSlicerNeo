@@ -240,8 +240,13 @@ export function SceneE2eProbe({ activeTab, sceneInteraction, glVolumes, previewV
     pointerOwner: () => sceneInteraction.owner,
     cutGizmoEvidence: () => {
       const handles: Record<string, number[]> = {};
+      let rotationScale: number[] | null = null;
       let surface: { depth: number; color: string } | null = null;
       scene.traverseVisible(object => {
+        if (object.name === 'Cut rotation scale') {
+          object.updateWorldMatrix(true, false);
+          rotationScale = object.matrixWorld.toArray();
+        }
         if (!(object instanceof THREE.Mesh) || !object.userData.cutHandle) return;
         handles[object.userData.cutHandle] = object.getWorldPosition(new THREE.Vector3()).toArray();
         if (object.name === 'Dovetail surface') {
@@ -263,7 +268,7 @@ export function SceneE2eProbe({ activeTab, sceneInteraction, glVolumes, previewV
       }
       const visibleSides: boolean[] = [];
       scene.traverseVisible(obj => { if (obj.userData.piece) visibleSides.push(obj.userData.showUpper); });
-      return { handles, surface, visibleSides, snap, sectionLoops: cut.section?.loops.length, connectors: cut.connectors, center: draft?.center, rotation: draft?.rotation };
+      return { handles, rotationScale, surface, visibleSides, snap, sectionLoops: cut.section?.loops.length, connectors: cut.connectors, center: draft?.center, rotation: draft?.rotation };
     },
     cutPreviewBounds: () => {
       const bounds = new THREE.Box3();

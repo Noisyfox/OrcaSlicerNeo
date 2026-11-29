@@ -853,6 +853,9 @@ radius. A plain or Shift-modified left click on the endpoint translates the cent
 A drag starting there keeps its ordinary gesture, and Shift-drag remains
 available for drawing a cut line. Show the line during the drag and apply its plane on release. Releasing Shift first cancels the pending gesture.
 
+For every rotation handle, keep the angular scale at the plane pose captured
+on pointer-down throughout the drag. The next rotation starts from the new pose.
+
 During planar Cut translation or rotation, update the plane, handles and side colors
 immediately. Request exact contours, including holes, throughout the gesture.
 Coalesce pending requests to the latest pose. Display a contour only when
