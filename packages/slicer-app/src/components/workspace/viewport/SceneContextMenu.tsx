@@ -179,6 +179,14 @@ export function SceneContextMenu({ sceneInteraction, sceneStateRef, onModelAdded
     gesture.released = true;
     const cut = sceneInteraction?.cut;
     const state = sceneStateRef.current;
+    if (!gesture.dragged && cut?.editor && cut.connectorAt && !event.shiftKey) {
+      const hit = cut.connectorAt(event.clientX, event.clientY);
+      if (hit !== null) {
+        gesture.cutHandled = true; gesture.contextMenu = null;
+        cut.removeConnectors(false, hit);
+        return;
+      }
+    }
     if (!gesture.dragged && sceneInteraction?.gizmo === 'cut' && cut?.target && cut.pickPiece &&
         !cut.editor && !cut.draft?.groove && !cut.draft?.asParts && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && state) {
       const rect = state.gl.domElement.getBoundingClientRect();

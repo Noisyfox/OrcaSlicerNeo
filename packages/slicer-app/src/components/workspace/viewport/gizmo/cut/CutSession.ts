@@ -4,12 +4,17 @@ import type { HistoryNavigationDirection } from '@/history/historyNavigation';
 import { create } from 'zustand';
 import type { CutSection } from './cutSectionContains';
 import type { CutConnector, CutGroove, CutRequest } from '@slicer/client';
+import type { BoxRect } from '../../boxSelectionMath';
 import type { GLVolume } from '../../GLVolume';
 import { matrixFromTransform } from '../../transformDeltaMath';
 
 export type CutPose = Pick<CutRequest, 'center' | 'rotation'>;
 type Draft = CutPose & Pick<CutRequest, 'upper' | 'lower' | 'asParts' | 'grouping' | 'connectors' | 'groove'>;
-type ConnectorLayout = { items: CutConnector[]; selected: number; rotation: CutPose['rotation'] };
+type ConnectorSettings = Omit<CutConnector, 'position'>;
+const defaultConnector: ConnectorSettings = {
+  type: 'plug', shape: 'circle', style: 'prism', diameter: 2.5, depth: 3, diameterTolerance: 0, depthTolerance: 0.1, angle: 0,
+};
+type ConnectorLayout = { items: CutConnector[]; selected: number[]; template: ConnectorSettings; rotation: CutPose['rotation'] };
 type ConnectorVisit = {
   layout: ConnectorLayout;
   history: CutEditHistory<ConnectorLayout>;
@@ -104,6 +109,9 @@ export class CutSession {
   setGrooveReply(key: string, error?: string) {
     if (key === this.grooveKey) { this.grooveReply = { key, error }; this.emit(); }
   }
+  connectorAt: ((x: number, y: number) => number | null) | null = null;
+  selectionRect: BoxRect | null = null;
+  setSelectionRect(rect: BoxRect | null) { this.selectionRect = rect; this.emit(); }
   private connectorVisit: ConnectorVisit | null = null;
   get editor() { return this.connectorVisit?.layout ?? null; }
   get previewDraft() {
@@ -156,17 +164,19 @@ export class CutSession {
     if (!this.draft || !this.bothGroups || this.start || this.connectorVisit || this.draft.asParts || this.draft.groove || this.busy ||
         this.draft.upper === 'discard' || this.draft.lower === 'discard') return;
     this.connectorVisit = {
-      layout: { items: this.draft.connectors ?? [], selected: 0, rotation: this.draft.rotation },
+      layout: { items: this.draft.connectors ?? [], selected: this.draft.connectors?.length ? [0] : [], template: this.draft.connectors?.[0] ?? defaultConnector, rotation: this.draft.rotation },
       history: new CutEditHistory(), start: null,
     };
     this.notify();
   }
-  selectConnector(index: number) {
+  selectConnectors(indices: number[], mode: 'replace' | 'add' | 'remove' = 'replace') {
     const visit = this.connectorVisit;
-    if (visit && visit.layout.items[index]) {
-      visit.layout = { ...visit.layout, selected: index };
-      this.emit();
-    }
+    if (!visit) return;
+    const { items, selected, template } = visit.layout;
+    const selection = mode === 'remove' ? selected.filter(i => !indices.includes(i))
+      : [...new Set([...(mode === 'add' ? selected : []), ...indices.filter(i => !!items[i])])];
+    visit.layout = { ...visit.layout, selected: selection, template: items[selection.at(-1)!] ?? template };
+    this.emit();
   }
   private setConnectorLayout(layout: ConnectorLayout, label: string) {
     const visit = this.connectorVisit;
@@ -184,7 +194,7 @@ export class CutSession {
     if (!visit?.start) return;
     const start = visit.start;
     visit.start = null;
-    if (cancel || JSON.stringify(start.state.items) === JSON.stringify(visit.layout.items)) {
+    if (cancel || JSON.stringify(start.state) === JSON.stringify(visit.layout)) {
       visit.layout = start.state;
     } else {
       visit.history.record(start);
@@ -193,27 +203,22 @@ export class CutSession {
   }
   addConnector(position: CutConnector['position']) {
     if (!this.editor) return;
-    const { items, selected } = this.editor;
-    const template = items[selected] ?? { type: 'plug', shape: 'circle', style: 'prism',
-      diameter: 4, depth: 3, diameterTolerance: 0.2, depthTolerance: 0.1, angle: 0 } as const;
-    this.setConnectorLayout({ ...this.editor, selected: items.length, items: [...items, { ...template, position }] }, 'Add connector');
+    const { items, template } = this.editor;
+    this.setConnectorLayout({ ...this.editor, selected: [items.length], items: [...items, { ...template, position }] }, 'Add connector');
   }
   changeConnector(patch: Partial<CutConnector>, label = 'Edit connector') {
     if (!this.editor) return;
-    const { selected, items } = this.editor;
-    const current = items[selected];
-    if (!current) return;
-    const changed = { ...current, ...patch };
-    if (JSON.stringify(changed) === JSON.stringify(current)) return;
-    const next = items.slice();
-    next[selected] = changed;
-    this.setConnectorLayout({ ...this.editor, selected, items: next }, label);
+    const { selected, items, template } = this.editor;
+    const next = items.map((item,i) => selected.includes(i) ? { ...item, ...patch } : item);
+    const settings = patch.position ? template : { ...template, ...patch };
+    const layout = { ...this.editor, items: next, template: settings };
+    if (JSON.stringify(layout) !== JSON.stringify(this.editor)) this.setConnectorLayout(layout, label);
   }
-  removeConnectors(all: boolean) {
-    if (!this.editor?.items.length) return;
+  removeConnectors(all: boolean, hit?: number) {
+    if (!this.editor) return;
     const { items, selected } = this.editor;
-    const next = all ? [] : items.filter((_, i) => i !== selected);
-    this.setConnectorLayout({ ...this.editor, items: next, selected: Math.max(0, Math.min(selected, next.length - 1)) },
+    const next = all ? [] : items.filter((_, i) => hit !== undefined ? i !== hit : !selected.includes(i));
+    if (next.length !== items.length) this.setConnectorLayout({ ...this.editor, items: next, selected: [] },
       all ? 'Remove all connectors' : 'Remove connector');
   }
   endConnectorEdit(confirm: boolean) {
@@ -259,7 +264,7 @@ export class CutSession {
   private notify() {
     const visit = this.connectorVisit;
     const history = visit?.history ?? this.history;
-    const pending = visit?.start && visit.start.state.items !== visit.layout.items ? visit.start : null;
+    const pending = visit?.start && visit.start.state !== visit.layout ? visit.start : null;
     const undo = history.entries('undo');
     useCutHistory.setState({ session: this.draft ? this : null,
       undo: this.busy ? [] : pending ? [pending, ...undo] : undo,

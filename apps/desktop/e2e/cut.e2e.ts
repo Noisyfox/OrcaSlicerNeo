@@ -1,4 +1,4 @@
-import { cutPlacementJourney } from './cut-parity-journey';
+import { cutConnectorSelectionJourney, cutPlacementJourney } from './cut-parity-journey';
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
 import { stat } from 'node:fs/promises';
@@ -69,4 +69,8 @@ async function runCutJourney(info: import('@playwright/test').TestInfo, journey:
 
 test('plane bounds, isolation and one-sided regrouping', async ({}, info) => {
   await runCutJourney(info, cutPlacementJourney);
+});
+
+test('connector presets, multi-selection, rectangular selection and right-click deletion', async ({}, info) => {
+  await runCutJourney(info, cutConnectorSelectionJourney);
 });

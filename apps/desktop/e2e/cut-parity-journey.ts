@@ -37,3 +37,44 @@ export async function cutPlacementJourney(page: Page) {
   await panel.getByRole('button', { name: 'Cancel' }).click();
   await expect.poll(isolation).toBeNull();
 }
+
+export async function cutConnectorSelectionJourney(page: Page) {
+  const { viewport, panel } = await openCutPrimitive(page);
+  await panel.getByRole('button', { name: 'Connectors' }).click();
+  const editor = page.getByTestId('cut-connectors');
+  const diameter = editor.getByRole('spinbutton', { name: 'Diameter (mm)', exact: true });
+  await expect(diameter).toHaveValue('2.5');
+  await expect(editor.getByRole('spinbutton',{name:'Diameter tolerance (mm)'})).toHaveValue('0');
+  await editor.getByRole('combobox',{name:'Type',exact:true}).click();
+  await page.getByRole('option',{name:'Dowel',exact:true}).click();
+  await expect(editor.getByRole('combobox',{name:'Style'})).toBeDisabled();
+  const rect = (await viewport.locator('canvas[data-engine^="three.js"]').boundingBox())!;
+  const pos = await page.evaluate(() => {
+    const p = (window as any).__orcaE2e, {center} = p.selectionBoundsWorld();
+    p.setCameraView([center[0],center[1],160],center);
+    return [-7,0,7].map(dx => p.projectWorldToScreen([center[0]+dx,center[1],center[2]]));
+  });
+  const click = async (i: number, button: 'left' | 'right' = 'left') => page.mouse.click(rect.x+pos[i].x, rect.y+pos[i].y, { button });
+  const items = () => page.evaluate(() => (window as any).__orcaE2e.cutGizmoEvidence().connectors);
+  for (let i=0; i<3; i++) await click(i);
+  expect((await items()).map((c: any) => c.type)).toEqual(['dowel','dowel','dowel']);
+  await page.keyboard.down('Shift'); await click(0); await page.keyboard.up('Shift');
+  await expect(editor.getByText('2 connectors selected')).toBeVisible();
+  await diameter.fill('3'); await diameter.press('Enter');
+  expect((await items()).map((c: any) => c.diameter)).toEqual([3,2.5,3]);
+  await page.keyboard.down('Alt'); await click(0); await page.keyboard.up('Alt');
+  await expect(editor.getByText('2 connectors selected')).toHaveCount(0);
+  await page.keyboard.down('Shift');
+  await page.mouse.move(rect.x+pos[0].x-10,rect.y+pos[0].y-12); await page.mouse.down();
+  await page.mouse.move(rect.x+pos[1].x+4,rect.y+pos[1].y+12,{steps:5});
+  await expect(page.getByTestId('box-select-marquee')).toBeVisible();
+  await page.mouse.up(); await page.keyboard.up('Shift');
+  await expect(editor.getByText('3 connectors selected')).toBeVisible();
+  await click(1,'right');
+  await expect.poll(async () => (await items()).length).toBe(2);
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await page.getByTestId('history-undo').click();
+  expect((await items()).length).toBe(3);
+  await viewport.focus(); await page.keyboard.press('Control+a'); await page.keyboard.press('Delete');
+  await expect.poll(async () => (await items()).length).toBe(0);
+}

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
+import { normalizeRect } from '../../boxSelectionMath';
 import { Group, Plane, Raycaster, Vector2, Vector3 } from 'three';
 import { normalOf, quaternionOf, type CutSession } from './CutSession';
 import { cutSectionContains, type CutSection } from './cutSectionContains';
@@ -13,7 +14,7 @@ export function CutConnectorViewport({ cut, section }: { cut: CutSession; sectio
     if (!editing) return;
     const canvas = gl.domElement, picker = new Raycaster();
     let press: { id: number; x: number; y: number; index: number | null; moved: boolean } | null = null;
-    function point(e: PointerEvent) {
+    function point(e: Pick<PointerEvent, 'clientX' | 'clientY'>) {
       if (!cut.previewDraft) return null;
       const rect = canvas.getBoundingClientRect();
       picker.setFromCamera(new Vector2(2*(e.clientX-rect.left)/rect.width-1, 1-2*(e.clientY-rect.top)/rect.height), camera);
@@ -25,21 +26,45 @@ export function CutConnectorViewport({ cut, section }: { cut: CutSession; sectio
       const local = p.clone().sub(new Vector3(...cut.previewDraft.center)).applyQuaternion(quaternionOf(cut.previewDraft).invert());
       return cutSectionContains(contours.current, local.x, local.y);
     }
-    const down = (e: PointerEvent) => {
-      if (e.button !== 0 || !e.isPrimary || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || press) return;
-      const p = point(e);
+    cut.connectorAt = (clientX, clientY) => {
+      point({ clientX, clientY });
       const hit = group.current && picker.intersectObject(group.current)[0];
-      const index: number | null = hit?.object.userData.connector ?? null;
+      return hit?.object.userData.connector ?? null;
+    };
+    let selecting: { id: number; x: number; y: number; hit: number | null; mode: 'add' | 'remove' } | null = null;
+    const endSelection = () => {
+      if (!selecting) return;
+      const {id} = selecting;
+      selecting = null; cut.setSelectionRect(null);
+      if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    };
+    const down = (e: PointerEvent) => {
+      if (e.button !== 0 || !e.isPrimary || e.ctrlKey || e.metaKey || selecting || press) return;
+      const p = point(e);
+      const index = cut.connectorAt!(e.clientX, e.clientY);
+      if (e.shiftKey || e.altKey) {
+        const rect = canvas.getBoundingClientRect();
+        selecting = { id: e.pointerId, x: e.clientX-rect.left, y: e.clientY-rect.top, hit: index, mode: e.shiftKey ? 'add' : 'remove' };
+        e.preventDefault(); e.stopImmediatePropagation(); canvas.setPointerCapture(e.pointerId);
+        canvas.closest<HTMLElement>('[data-testid="viewport"]')?.focus({ preventScroll: true });
+        return;
+      }
       if (index === null && (!p || !inside(p))) return;
       press = { id: e.pointerId, x: e.clientX, y: e.clientY, index, moved: false };
       canvas.closest<HTMLElement>('[data-testid="viewport"]')?.focus({ preventScroll: true });
       // Observe a possible placement click while OrbitControls owns the drag.
       if (index === null) return;
-      cut.selectConnector(index);
+      cut.selectConnectors([index]);
       cut.beginConnectorChange('Move connector');
       e.preventDefault(); e.stopImmediatePropagation(); canvas.setPointerCapture(e.pointerId);
     };
     const move = (e: PointerEvent) => {
+      if (selecting?.id === e.pointerId) {
+        e.stopImmediatePropagation();
+        const rect = canvas.getBoundingClientRect();
+        if (selecting.hit === null) cut.setSelectionRect(normalizeRect(selecting, { x: e.clientX-rect.left, y: e.clientY-rect.top }));
+        return;
+      }
       if (!press || e.pointerId !== press.id) return;
       press.moved ||= Math.hypot(e.clientX - press.x, e.clientY - press.y) > 4;
       if (press.index === null) return;
@@ -57,6 +82,20 @@ export function CutConnectorViewport({ cut, section }: { cut: CutSession; sectio
       }
     };
     const up = (e: PointerEvent) => {
+      if (selecting?.id === e.pointerId) {
+        move(e);
+        const { hit, mode } = selecting, box = cut.selectionRect, rect = canvas.getBoundingClientRect();
+        const indices: number[] = [];
+        if (hit !== null) indices.push(hit);
+        else if (box) cut.editor?.items.forEach((c,i) => {
+          const p = new Vector3(...c.position).project(camera);
+          const x = (p.x+1)*rect.width/2, y = (1-p.y)*rect.height/2;
+          if (x >= box.x && x <= box.x+box.width && y >= box.y && y <= box.y+box.height) indices.push(i);
+        });
+        cut.selectConnectors(indices, mode);
+        endSelection();
+        return;
+      }
       if (!press || e.pointerId !== press.id) return;
       move(e);
       if (!press.moved && press.index === null) {
@@ -66,17 +105,18 @@ export function CutConnectorViewport({ cut, section }: { cut: CutSession; sectio
       release(false);
     };
     const cancel = (e: PointerEvent) => {
+      if (selecting?.id === e.pointerId) endSelection();
       if (press?.id === e.pointerId) release(true);
     };
     const leave = (e: PointerEvent) => { if (press?.index === null) cancel(e); };
-    const blur = () => release(true);
+    const blur = () => { endSelection(); release(true); };
     canvas.addEventListener('pointerdown',down,true); canvas.addEventListener('pointermove',move,true);
     canvas.addEventListener('pointerup',up,true); canvas.addEventListener('pointercancel',cancel,true);
     canvas.addEventListener('lostpointercapture',cancel);
     canvas.addEventListener('pointerleave',leave);
     window.addEventListener('blur',blur);
     return () => {
-      release(true); canvas.removeEventListener('pointerdown',down,true); canvas.removeEventListener('pointermove',move,true);
+      cut.connectorAt = null; blur(); canvas.removeEventListener('pointerdown',down,true); canvas.removeEventListener('pointermove',move,true);
       canvas.removeEventListener('pointerup',up,true); canvas.removeEventListener('pointercancel',cancel,true);
       canvas.removeEventListener('lostpointercapture',cancel);
       canvas.removeEventListener('pointerleave',leave);
@@ -90,7 +130,7 @@ export function CutConnectorViewport({ cut, section }: { cut: CutSession; sectio
       <mesh position={[0,0,c.type === 'dowel' ? 0 : c.depth/2]} rotation={[Math.PI/2,0,0]} userData={{ connector:i }} renderOrder={6}>
         <cylinderGeometry args={[c.diameter*(c.style === 'frustum' ? 0.38 : 0.5),c.diameter/2,
           c.type === 'dowel' ? (editing && c.style === 'prism' ? 0.05 : c.depth*2) : c.depth, { triangle:3, square:4, hexagon:6, circle:48 }[c.shape]]}/>
-        <meshBasicMaterial color={cut.invalidConnectors?.includes(i) ? '#e74639' : cut.editor?.selected === i ? '#ffce55' : '#63b45a'}
+        <meshBasicMaterial color={cut.invalidConnectors?.includes(i) ? '#e74639' : cut.editor?.selected.includes(i) ? '#ffce55' : '#63b45a'}
           depthTest={editing} transparent opacity={0.88}/>
       </mesh></group></group>)}</group>;
 }

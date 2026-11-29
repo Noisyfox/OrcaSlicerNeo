@@ -223,6 +223,10 @@ export function Viewport({ activeTab, glVolumes, toolpath, projectionStatus = 'n
     if (previewTab || !measure) return;
     const onMeasureKey = (event: KeyboardEvent) => {
       if (sceneInteraction.gizmo !== 'measure' || measureScaleRequest || painting?.active || useSetupWizardStore.getState().active) return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a' && sceneInteraction.cut.editor
+          && viewportRef.current?.contains(document.activeElement)) {
+        event.preventDefault(); sceneInteraction.cut.selectConnectors(sceneInteraction.cut.editor.items.map((_, i) => i)); return;
+      }
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]') || document.querySelector('[role="dialog"]')) return;
@@ -816,7 +820,7 @@ function BoxSelectionOverlay({ sceneInteraction }: {
       setRect(null);
       return;
     }
-    const sync = () => setRect(sceneInteraction.boxSelectionRect);
+    const sync = () => setRect(sceneInteraction.cut.selectionRect ?? sceneInteraction.boxSelectionRect);
     sync();
     return sceneInteraction.subscribe(sync);
   }, [sceneInteraction]);

@@ -204,7 +204,7 @@ export async function cutConnectorHistoryJourney(page: Page) {
   await expect(menu.getByRole('menuitem')).toHaveText(['Change connector type', 'Add connector']);
   await menu.getByRole('menuitem', { name: 'Add connector' }).click();
   await expect(undo).toBeDisabled();
-  await expect(editor.getByRole('combobox', { name: 'Type', exact: true })).toHaveCount(0);
+  await expect(editor.getByRole('combobox', { name: 'Connector', exact: true })).toHaveCount(0);
   await redo.click({ button: 'right' });
   await expect(menu.getByRole('menuitem')).toHaveText(['Add connector', 'Change connector type']);
   await menu.getByRole('menuitem', { name: 'Change connector type' }).click();
@@ -223,7 +223,7 @@ export async function cutConnectorHistoryJourney(page: Page) {
   await editor.getByRole('button', { name: 'Remove all' }).click();
   await undo.click();
   await page.getByTestId('history-redo').click();
-  await expect(editor.getByRole('combobox', { name: 'Type', exact: true })).toHaveCount(0);
+  await expect(editor.getByRole('combobox', { name: 'Connector', exact: true })).toHaveCount(0);
   await editor.getByRole('button', { name: 'Cancel' }).click();
   await expect(panel.getByRole('button', { name: 'Connectors (1)' })).toBeVisible();
   await undo.click({ button: 'right' });
