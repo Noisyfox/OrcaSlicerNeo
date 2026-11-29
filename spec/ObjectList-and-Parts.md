@@ -61,7 +61,8 @@ Use the approved thin-bridge approach:
 
 - Select an instance.
 - Add an instance to an object (`orc_add_instance`). It inherits the last
-  instance's full transform and is placed to its right along world X.
+  instance's full transform. Its world X and Y coordinates both increase by 5%
+  of the longer side of the printable area's bounding box.
 - Remove the last instance of an object (`orc_remove_instance`), with a guard
   keeping at least one instance per object.
 - Separate instances into individual objects (**Set as an individual object** in

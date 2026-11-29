@@ -994,8 +994,12 @@ check('slice error surfaces the real message, not the bare category',
       object_ids: [obj.id], known_volume_ids: [obj.volumes[0].id], known_paint_keys: [],
     })]);
     const copy = scene.renderables?.find(item => item.instance_id === added.instanceId)?.instance_transform.matrix;
-    check('added instance inherits the affine transform and moves only in world X',
-          copy?.length === 16 && matrix.every((v, i) => i === 12 ? copy[i] > v : copy[i] === v),
+    const step = 0.05 * Math.max(areaBounds.maxX - areaBounds.minX, areaBounds.maxY - areaBounds.minY);
+    const expected = [...matrix];
+    expected[12] += step;
+    expected[13] += step;
+    check('added instance inherits the affine transform with a bed-relative XY offset',
+          copy?.length === 16 && expected.every((value, i) => Math.abs(copy[i] - value) < 1e-8),
           JSON.stringify(copy));
 
     const removed = callJson('orc_remove_instance', ['number', 'number'], [obj.id, added.instanceId]);

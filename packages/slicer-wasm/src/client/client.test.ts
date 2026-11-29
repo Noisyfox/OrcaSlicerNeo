@@ -3072,7 +3072,7 @@ describe('SlicerClient bridge contract', () => {
       expect(after.objects[0].instances.map((i) => i.id)).toEqual([...beforeIds, r.instanceId]);
     });
 
-    it('places the copy to the right of the last instance with the same orientation and scale', async () => {
+    it('places the copy diagonally by 5% of the bed size with the last instance orientation and scale', async () => {
       const c = createClient(async () => createMockModule({ instanceCount: 2 }));
       await c.addModel(new Uint8Array(4), 'stl');
       const [, last] = (await c.getModelMesh()).objects;
@@ -3084,9 +3084,9 @@ describe('SlicerClient bridge contract', () => {
       const added = await c.addInstance(last.objectId);
       const mesh = await c.getModelMesh();
       const copy = mesh.objects.find(item => item.instanceId === added.instanceId)!.instanceTransform;
-      expect(copy.offset[0]).toBeGreaterThan(transform.offset[0]);
-      expect(copy).toEqual({ ...transform, offset: [copy.offset[0], 10, 5],
-        matrix: [...transform.matrix!.slice(0, 12), copy.offset[0], 10, 5, 1] });
+      // The selected fixture printer has a 220 mm bed.
+      expect(copy).toEqual({ ...transform, offset: [61, 21, 5],
+        matrix: [...transform.matrix!.slice(0, 12), 61, 21, 5, 1] });
       expect(mesh.objects[1].instanceTransform).toEqual(transform);
     });
 
