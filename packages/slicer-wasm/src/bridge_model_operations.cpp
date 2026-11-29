@@ -1288,11 +1288,8 @@ EMSCRIPTEN_KEEPALIVE const char* orc_instances_to_separate_objects(double object
     }
 }
 
-// Add a new instance to an object. libslic3r's add_instance() (no args) stacks
-// it at the object origin (identity), overlapping instance 0 — which reads as
-// "nothing happened". Place it visibly to the right of the existing instances
-// (object width + a gap, along X) so the copy is immediately visible and can be
-// moved. Returns the new stable instance ID.
+// Start with the last instance's full transform, then place the new instance
+// one object width plus a gap to its right in world X.
 EMSCRIPTEN_KEEPALIVE const char* orc_add_instance(double object_id) {
     try {
         const auto id = to_object_id(object_id);
@@ -1305,11 +1302,11 @@ EMSCRIPTEN_KEEPALIVE const char* orc_add_instance(double object_id) {
         const BoundingBoxf3& bbox = obj->bounding_box_exact();
         const double width = static_cast<double>(bbox.size().x());
         const double step = width > 0.0 ? width + 30.0 : 30.0;
-        const Slic3r::Vec3d base = obj->instances.empty()
-            ? Slic3r::Vec3d(0, 0, 0)
-            : obj->instances.back()->get_offset();
+        const ModelInstance* source = obj->instances.empty() ? nullptr : obj->instances.back();
         ModelInstance* inst = obj->add_instance();
-        inst->set_offset(Slic3r::Vec3d(base.x() + step, base.y(), base.z()));
+        if (source != nullptr)
+            inst->set_transformation(source->get_transformation());
+        inst->set_offset(X, inst->get_offset(X) + step);
         obj->config.touch();
         append_instance_ids(*obj, affected_instances);
         rebuild_plate_membership(true);

@@ -3953,8 +3953,9 @@ export function createMockModule(opts: MockModuleOptions = {}): MockModule {
       const instance = { id: nextInstanceId++, printable: true };
       instanceMeta[oi].push(instance);
       const lastTransform = objectTransforms[oi][objectTransforms[oi].length - 1];
-      const newTransform = JSON.parse(JSON.stringify(lastTransform));
+      const newTransform = clone<MockTransform>(lastTransform);
       newTransform.offset[0] += 50;
+      if (newTransform.matrix) newTransform.matrix[12] = newTransform.offset[0];
       objectTransforms[oi].push(newTransform);
       sliced = false;
       return { ok: true, objectId, instanceId: instance.id,
