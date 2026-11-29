@@ -23,12 +23,19 @@ async function samplePixels(page: Page, points: Point[]) {
   }, { encoded: png.toString('base64'), points: points.map(p => ({ x: p.x - x, y: p.y - y })) });
 }
 
-export async function cutConnectorVisibilityJourney(page: Page, variant: Variant) {
+const above = [0, 0, 80], oblique = [0, -75, 52];
+
+function markerColor([r, g, b]: number[]) {
+  if (g > r + 20 && g > b + 20) return 'green';
+  if (r >= g && r - g < 60 && g > b + 55) return 'yellow';
+  return 'background';
+}
+
+async function openConnectorEditor(page: Page) {
   const { viewport, panel } = await openCutPrimitive(page);
   const editor = page.getByTestId('cut-connectors');
   const rect = (await viewport.locator('canvas[data-engine^="three.js"]').boundingBox())!;
   const center: number[] = await page.evaluate(() => (window as any).__orcaE2e.selectionBoundsWorld().center);
-  const above = [0, 0, 80], oblique = [0, -75, 52];
   async function aim(offset: number[]) {
     await page.evaluate(({ center, offset }) => {
       (window as any).__orcaE2e.setCameraView(center.map((v, i) => v + offset[i]), center);
@@ -46,6 +53,11 @@ export async function cutConnectorVisibilityJourney(page: Page, variant: Variant
   };
   await panel.getByRole('button', { name: 'Connectors' }).click();
   await expect.poll(() => page.evaluate(() => (window as any).__orcaE2e.cutGizmoEvidence().visibleSides)).toEqual([false]);
+  return { center, panel, editor, choose, aim, project };
+}
+
+export async function cutConnectorVisibilityJourney(page: Page, variant: Variant) {
+  const { center, panel, editor, choose, aim, project } = await openConnectorEditor(page);
   await choose('Type', variant.startsWith('Plug') ? 'Plug' : variant);
   if (variant === 'Plug frustum') await choose('Style', 'Frustum');
   const shapes = variant === 'Snap' ? ['Circle'] : ['Triangle', 'Square', 'Hexagon', 'Circle'];
@@ -68,13 +80,9 @@ export async function cutConnectorVisibilityJourney(page: Page, variant: Variant
     for (const [index, rgb] of colors.entries()) {
       const i = Math.floor(index / 3);
       const selected = !confirmed && i === shapes.length - 1;
-      const [r, g, b] = rgb;
-      const green = g > r + 20 && g > b + 20;
-      const yellow = r >= g && r - g < 60 && g > b + 55;
       const gap = variant === 'Snap' && index % 3 === 1;
       const description = `${variant} ${shapes[i]}, ${label}, sample ${index % 3} RGB ${rgb}`;
-      const displayed = green ? 'green' : yellow ? 'yellow' : 'background';
-      expect(displayed, description).toBe(gap ? 'background' : selected ? 'yellow' : 'green');
+      expect(markerColor(rgb), description).toBe(gap ? 'background' : selected ? 'yellow' : 'green');
     }
   }
   await checkView('front', above);
@@ -87,4 +95,48 @@ export async function cutConnectorVisibilityJourney(page: Page, variant: Variant
   await expect(panel.getByRole('button', { name: `Connectors (${shapes.length})` })).toBeVisible();
   await checkView('confirmed front', above, true);
   await checkView('confirmed oblique', oblique, true);
+}
+
+export async function cutConnectorTypeChangesJourney(page: Page) {
+  const { center, panel, editor, choose, aim, project } = await openConnectorEditor(page);
+  const [x, y, z] = [center[0] + 5, center[1] + 5, center[2]];
+  await aim(above);
+  await choose('Type', 'Snap');
+  const [point] = await project([[x, y, z]]);
+  await page.mouse.click(point.x, point.y);
+  await page.mouse.move(0, 0);
+
+  type Type = 'Snap' | 'Dowel' | 'Plug';
+  const item = editor.getByRole('combobox', { name: 'Connector', exact: true });
+  async function checkShape(type: Type, label: string) {
+    await expect(item).toContainText(`1 · ${type}`);
+    if (type === 'Snap')
+      await expect.poll(() => page.evaluate(() => (window as any).__orcaE2e.cutGizmoEvidence().snap?.triangles ?? 0)).toBeGreaterThan(100);
+    await aim(above);
+    const footprint = await samplePixels(page, await project([-0.8, 0, 0.8].map(dx => [x + dx, y, z])));
+    expect.soft(footprint.map(markerColor), label + ' footprint').toEqual(['yellow', type === 'Snap' ? 'background' : 'yellow', 'yellow']);
+    // From the side a Plug or Snap protrudes above the cap, while the editing
+    // marker for a Dowel is only 0.05 mm thick. Sample off the Snap centreline.
+    await aim(oblique);
+    const [raised] = await samplePixels(page, await project([[x + 0.8, y, z + 2]]));
+    expect.soft(markerColor(raised), label + ' raised profile').toBe(type === 'Dowel' ? 'background' : 'yellow');
+  }
+
+  await checkShape('Snap', 'placed Snap');
+  let previous: Type = 'Snap';
+  for (const next of ['Dowel', 'Plug', 'Snap', 'Plug', 'Dowel', 'Snap'] as const) {
+    await choose('Type', next);
+    await checkShape(next, `${previous} to ${next}`);
+    previous = next;
+  }
+  await page.getByTestId('history-undo').click();
+  await checkShape('Dowel', 'undo');
+  await page.getByTestId('history-redo').click();
+  await checkShape('Snap', 'redo');
+  await choose('Type', 'Dowel');
+  await editor.getByRole('button', { name: 'Confirm' }).click();
+  await expect(panel.getByRole('button', { name: 'Connectors (1)' })).toBeVisible();
+  await aim(above);
+  const [confirmed] = await samplePixels(page, await project([[x, y, z]]));
+  expect(markerColor(confirmed)).toBe('green');
 }

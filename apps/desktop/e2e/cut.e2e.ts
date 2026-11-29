@@ -1,5 +1,5 @@
 import { cutObjectListJourney } from './cut-object-list';
-import { cutConnectorVisibilityJourney } from './cut-connector-visibility';
+import { cutConnectorTypeChangesJourney, cutConnectorVisibilityJourney } from './cut-connector-visibility';
 import { cutConnectorSelectionJourney, cutGrooveGestureJourney, cutPlacementJourney, cutRotationScaleJourney, cutSnapJourney } from './cut-parity-journey';
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
@@ -97,4 +97,8 @@ for (const variant of ['Plug prism', 'Plug frustum', 'Dowel', 'Snap'] as const) 
 
 test('cut object list groups connectors and invalidates the complete cut family in one undo step', async ({}, info) => {
   await runCutJourney(info, cutObjectListJourney);
+});
+
+test('placed connector changes shape for all six type transitions', async ({}, info) => {
+  await runCutJourney(info, cutConnectorTypeChangesJourney);
 });

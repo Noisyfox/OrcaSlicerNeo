@@ -131,13 +131,15 @@ export function CutConnectorViewport({ cut, section, snapPositions }: { cut: Cut
   // Plug and Snap bases are coplanar with the cut cap when viewed from behind.
   // A constant depth bias keeps their footprints visible without moving the pick geometry.
   // Confirmed markers draw in the transparent pass after the tinted model overlay.
+  // Keep the two mesh lifecycles distinct: removing Snap's geometry prop
+  // from a reused mesh would reset the newly attached cylinder to an empty geometry.
   return <group ref={group}>{cut.connectors?.map((c,i) =>
     <group key={i} position={c.position} quaternion={q}><group rotation={[0,0,-c.angle*Math.PI/180]}>
-      {c.type === 'snap' ? snap && <mesh geometry={snap} scale={[c.diameter/2,c.diameter/2,c.depth]}
+      {c.type === 'snap' ? snap && <mesh key="snap" geometry={snap} scale={[c.diameter/2,c.diameter/2,c.depth]}
         userData={{ connector:i }} name="Snap connector" renderOrder={6}>
         <meshBasicMaterial color={connectorColor(i)} side={DoubleSide} depthTest={editing} polygonOffset={editing} polygonOffsetUnits={-2}
           transparent={!editing} forceSinglePass/>
-      </mesh> : <mesh position={[0,0,c.type === 'dowel' ? 0 : c.depth/2]} rotation={[Math.PI/2,0,0]} userData={{ connector:i }} renderOrder={6}>
+      </mesh> : <mesh key="cylinder" position={[0,0,c.type === 'dowel' ? 0 : c.depth/2]} rotation={[Math.PI/2,0,0]} userData={{ connector:i }} renderOrder={6}>
         <cylinderGeometry args={[c.diameter*(c.style === 'frustum' ? 0.38 : 0.5),c.diameter/2,
           c.type === 'dowel' ? (editing && c.style === 'prism' ? 0.05 : c.depth*2) : c.depth, { triangle:3, square:4, hexagon:6, circle:48 }[c.shape]]}/>
         <meshBasicMaterial color={connectorColor(i)} depthTest={editing} transparent opacity={0.88}
