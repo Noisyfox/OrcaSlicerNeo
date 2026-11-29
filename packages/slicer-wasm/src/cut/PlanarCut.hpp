@@ -2,6 +2,7 @@
 
 #include "libslic3r/Model.hpp"
 #include "CutGroove.hpp"
+#include "CutConnectors.hpp"
 
 namespace Slic3r::Neo::Cutting {
 
@@ -17,6 +18,7 @@ struct PlanarCutOptions {
     };
     std::optional<Grouping> grouping;
     CutConnectors connectors;
+    SnapProfile snap;
     std::optional<Dovetail> groove;
     SideAction upper = SideAction::PlaceOnCut;
     SideAction lower = SideAction::Keep;

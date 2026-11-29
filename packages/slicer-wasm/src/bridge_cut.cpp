@@ -82,6 +82,16 @@ CutConnectors read_connectors(const json& request)
     return result;
 }
 
+SnapProfile read_snap_profile(const json& request)
+{
+    if (!request.contains("snapProfile")) return {};
+    const auto& p = request.at("snapProfile");
+    SnapProfile snap { p.at("space").get<float>(), p.at("bulge").get<float>() };
+    if (!(snap.space >= 0.1f && snap.space <= 0.5f && snap.bulge >= 0.05f && snap.bulge <= snap.space))
+        throw std::invalid_argument("Invalid Snap connector proportions");
+    return snap;
+}
+
 Dovetail read_groove(const json& row)
 {
     Dovetail g;
@@ -103,6 +113,7 @@ PlanarCutOptions read_options(const json& request)
     auto options = read_pose(request);
     if (request.contains("groove")) options.groove = read_groove(request.at("groove"));
     options.connectors = read_connectors(request);
+    options.snap = read_snap_profile(request);
     options.upper = side_action(request.at("upper").get<std::string>());
     options.lower = side_action(request.at("lower").get<std::string>());
     options.as_parts = request.at("asParts").get<bool>();
@@ -297,12 +308,23 @@ extern "C" EMSCRIPTEN_KEEPALIVE const char* orc_get_cut_section(const char* data
         }
         const auto connectors = read_connectors(request);
         const int index = int(std::find(source->instances.begin(), source->instances.end(), instance)-source->instances.begin());
-        auto invalid = invalid_cut_connectors(*source, index, plane, connectors);
-        if (grouped) {
-            const Transform3d to_original = (plane * to_display).inverse();
-            for (size_t i = 0; i < connectors.size(); ++i)
-                if (!grouped->accepts_connector(to_original * connectors[i].pos, toggled) &&
-                    std::find(invalid.begin(), invalid.end(), i) == invalid.end()) invalid.push_back(i);
+        const auto snap = read_snap_profile(request);
+        const Transform3d to_original = (plane * to_display).inverse();
+        const auto fits = [&](const Vec3d& world) {
+            const Vec3d local = to_original * world;
+            if (grouped) return grouped->accepts_connector(local, toggled);
+            const auto xy = Point::new_scale(local);
+            return std::any_of(contours->begin(), contours->end(), [&](const ExPolygon& p) { return p.contains(xy); });
+        };
+        const auto invalid = invalid_cut_connectors(*source, index, plane, connectors, snap, fits);
+        // Trailing XYZ triangles are one normalized Snap prototype shared by the entire layout.
+        const auto pin = std::find_if(connectors.begin(), connectors.end(), [](const auto& c) { return c.attribs.type == CutConnectorType::Snap; });
+        if (pin != connectors.end()) {
+            const auto mesh = connector_mesh(pin->attribs, snap);
+            for (const auto& face : mesh.indices) for (int id : face) {
+                const auto& p = mesh.vertices[id];
+                xy.insert(xy.end(), p.data(), p.data()+3);
+            }
         }
         MallocBuffer buffer;
         if (!xy.empty()) buffer.append(xy.data(), xy.size() * sizeof(float));

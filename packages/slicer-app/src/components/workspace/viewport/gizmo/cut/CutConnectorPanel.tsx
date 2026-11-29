@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -6,6 +7,29 @@ import type { CutSession } from './CutSession';
 
 function choice<T extends string>(value: T) {
   return { value, label: value[0].toUpperCase() + value.slice(1) };
+}
+
+function SnapField({ cut, field }: { cut: CutSession; field: 'space' | 'bulge' }) {
+  const profile = cut.snapProfile ?? { space: 0.3, bulge: 0.15 };
+  const value = +(profile[field]*100).toFixed(2);
+  const [text,setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const min = field === 'space' ? 10 : 5, max = field === 'space' ? 50 : profile.space*100;
+  const commit = () => {
+    const n = Number(text);
+    if (!text.trim() || !Number.isFinite(n)) { setText(String(value)); return; }
+    const percent = Math.min(max, Math.max(min,n));
+    setText(String(percent));
+    if (percent === value) return;
+    const next = { ...profile, [field]: percent/100 };
+    next.bulge = Math.min(next.space, next.bulge);
+    cut.changeSnapProfile(next);
+  };
+  return <Label className="justify-between">{field === 'space' ? 'Space (%)' : 'Bulge (%)'}
+    <Input className="w-20 shrink-0 tabular-nums" type="number" min={min} max={max} value={text}
+      onChange={event => setText(event.currentTarget.value)} onBlur={commit}
+      onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }}/>
+  </Label>;
 }
 
 export function CutConnectorPanel({ cut }: { cut: CutSession }) {
@@ -26,6 +50,7 @@ export function CutConnectorPanel({ cut }: { cut: CutSession }) {
     <CutSelect label="Style" value={current.style} disabled={selection.some(c => c.type !== 'plug')}
       choices={(['prism', 'frustum'] as const).map(choice)}
       onChange={style => cut.changeConnector({ style }, 'Change connector style')} />
+    {current.type === 'snap' && <><SnapField cut={cut} field="bulge"/><SnapField cut={cut} field="space"/></>}
     {([['diameter','Diameter (mm)'],['depth','Depth (mm)'],['diameterTolerance','Diameter tolerance (mm)'],
       ['depthTolerance','Depth tolerance (mm)'],['angle','Rotation (°)']] as const).map(([key,label]) =>
       <Label key={key} className="justify-between">{label}
@@ -38,7 +63,7 @@ export function CutConnectorPanel({ cut }: { cut: CutSession }) {
       <Button size="sm" variant="outline" disabled={!items.length} onClick={() => cut.removeConnectors(true)}>Remove all</Button></div>
     {!!items.length && <Button size="sm" variant="outline" onClick={() => cut.flip()}>Flip plane</Button>}
     {!!cut.invalidConnectors?.length && <p role="alert" className="text-destructive">Outside the usable section or overlapping: {cut.invalidConnectors.map(i => i+1).join(', ')}</p>}
-    <div className="flex gap-2"><Button size="sm" disabled={!cut.connectorsReady} onClick={() => cut.endConnectorEdit(true)}>Confirm</Button>
+    <div className="flex gap-2"><Button size="sm" onClick={() => cut.endConnectorEdit(true)}>Confirm</Button>
       <Button size="sm" variant="outline" onClick={() => cut.endConnectorEdit(false)}>Cancel</Button></div>
   </section>;
 }

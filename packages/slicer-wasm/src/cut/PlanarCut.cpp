@@ -1,5 +1,6 @@
 #include "PlanarCut.hpp"
 #include "CutPieces.hpp"
+#include "CutSection.hpp"
 #include "CutConnectors.hpp"
 #include "libslic3r/CutUtils.hpp"
 
@@ -80,6 +81,7 @@ Model stage_planar_cut(const ModelObject& source, ObjectID reference, const Plan
     const int index = int(selected - source.instances.begin());
     std::optional<CutPieces> regenerated;
     std::vector<Cut::Part> assignment;
+    std::set<size_t> unique;
     if (options.grouping) {
         if (options.as_parts) throw std::invalid_argument("Connected-piece assignment requires separate results");
         const auto& original = options.grouping->plane;
@@ -91,15 +93,12 @@ Model stage_planar_cut(const ModelObject& source, ObjectID reference, const Plan
         if (!reviewed) reviewed = &regenerated.emplace(prepare_cut_pieces(source, index, original));
         assignment = reviewed->parts;
         for (auto& part : assignment) if (alignment < 0.) part.selected = !part.selected;
-        std::set<size_t> unique;
         for (const size_t id : options.grouping->toggled) {
             if (id >= assignment.size() || assignment[id].is_modifier || !unique.insert(id).second)
                 throw std::invalid_argument("Invalid connected Cut piece");
             assignment[id].selected = !assignment[id].selected;
         }
-        for (const auto& connector : options.connectors)
-            if (!reviewed->accepts_connector(original.inverse() * connector.pos, unique))
-                throw std::invalid_argument("Connector lies on a reassigned section");
+
     }
     Model connector_model;
     const auto* input = reviewed ? reviewed->model.objects.front() : &source;
@@ -108,13 +107,21 @@ Model stage_planar_cut(const ModelObject& source, ObjectID reference, const Plan
             throw std::invalid_argument("Connectors require both cut objects");
         Transform3d world = plane;
         world.translation() = options.center;
-        if (!invalid_cut_connectors(source, index, world, options.connectors).empty())
+        const auto contours = options.grouping ? ExPolygons{} : cut_section(source, **selected, world);
+        const auto inverse = options.grouping ? options.grouping->plane.inverse() : world.inverse();
+        const auto fits = [&](const Vec3d& point) {
+            const Vec3d local = inverse * point;
+            if (options.grouping) return reviewed->accepts_connector(local, unique);
+            const Point xy = Point::new_scale(local);
+            return std::any_of(contours.begin(), contours.end(), [&](const ExPolygon& p) { return p.contains(xy); });
+        };
+        if (!invalid_cut_connectors(source, index, world, options.connectors, options.snap, fits).empty())
             throw std::invalid_argument("Invalid Cut connector layout");
         for (const auto& [name, material] : source.get_model()->materials)
             connector_model.add_material(name, *material);
         auto* staged = connector_model.add_object(*input);
         if (!staged->is_cut()) staged->cut_id.init();
-        add_cut_connectors(*staged, (*selected)->get_offset(), world, options.connectors);
+        add_cut_connectors(*staged, (*selected)->get_offset(), world, options.connectors, options.snap);
         staged->cut_id.increase_check_sum(1+dowels);
         input = staged;
     }

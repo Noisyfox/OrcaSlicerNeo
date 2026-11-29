@@ -1,11 +1,11 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
 import { normalizeRect } from '../../boxSelectionMath';
-import { Group, Plane, Raycaster, Vector2, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, DoubleSide, Group, Plane, Raycaster, Vector2, Vector3 } from 'three';
 import { normalOf, quaternionOf, type CutSession } from './CutSession';
 import { cutSectionContains, type CutSection } from './cutSectionContains';
 
-export function CutConnectorViewport({ cut, section }: { cut: CutSession; section: CutSection | null }) {
+export function CutConnectorViewport({ cut, section, snapPositions }: { cut: CutSession; section: CutSection | null; snapPositions?: Float32Array }) {
   const { gl, camera } = useThree();
   const group = useRef<Group>(null), editing = !!cut.editor;
   const contours = useRef(section);
@@ -123,14 +123,19 @@ export function CutConnectorViewport({ cut, section }: { cut: CutSession; sectio
       window.removeEventListener('blur',blur);
     };
   }, [cut, editing, camera, gl]);
+  const snap = useMemo(() => snapPositions && new BufferGeometry().setAttribute('position', new BufferAttribute(snapPositions, 3)), [snapPositions]);
+  useEffect(() => () => snap?.dispose(), [snap]);
   if (!cut.previewDraft) return null;
   const q = quaternionOf(cut.previewDraft);
+  const connectorColor = (i: number) => cut.invalidConnectors?.includes(i) ? '#e74639' : cut.editor?.selected.includes(i) ? '#ffce55' : '#63b45a';
   return <group ref={group}>{cut.connectors?.map((c,i) =>
     <group key={i} position={c.position} quaternion={q}><group rotation={[0,0,-c.angle*Math.PI/180]}>
-      <mesh position={[0,0,c.type === 'dowel' ? 0 : c.depth/2]} rotation={[Math.PI/2,0,0]} userData={{ connector:i }} renderOrder={6}>
+      {c.type === 'snap' ? snap && <mesh geometry={snap} scale={[c.diameter/2,c.diameter/2,c.depth]}
+        userData={{ connector:i }} name="Snap connector" renderOrder={6}>
+        <meshBasicMaterial color={connectorColor(i)} side={DoubleSide} depthTest={editing} polygonOffset polygonOffsetFactor={-2}/>
+      </mesh> : <mesh position={[0,0,c.type === 'dowel' ? 0 : c.depth/2]} rotation={[Math.PI/2,0,0]} userData={{ connector:i }} renderOrder={6}>
         <cylinderGeometry args={[c.diameter*(c.style === 'frustum' ? 0.38 : 0.5),c.diameter/2,
           c.type === 'dowel' ? (editing && c.style === 'prism' ? 0.05 : c.depth*2) : c.depth, { triangle:3, square:4, hexagon:6, circle:48 }[c.shape]]}/>
-        <meshBasicMaterial color={cut.invalidConnectors?.includes(i) ? '#e74639' : cut.editor?.selected.includes(i) ? '#ffce55' : '#63b45a'}
-          depthTest={editing} transparent opacity={0.88}/>
-      </mesh></group></group>)}</group>;
+        <meshBasicMaterial color={connectorColor(i)} depthTest={editing} transparent opacity={0.88}/>
+      </mesh>}</group></group>)}</group>;
 }

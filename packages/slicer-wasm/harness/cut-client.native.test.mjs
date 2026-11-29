@@ -85,6 +85,17 @@ describe.skipIf(!artifact)('Cut on a real Worker protocol and WASM module', () =
       request.center[1]+(Math.min(...ys)+Math.max(...ys))/2, request.center[2]];
     const connector = { type, shape:'circle', style:'prism', depth:3, diameter:4,
       depthTolerance:0.2, diameterTolerance:0.3, angle:0, position };
+    if (type === 'snap') {
+      const initial = await client.getCutSection({ ...request, connectors:[connector] });
+      request.snapProfile = { space:0.4, bulge:0.25 };
+      const custom = await client.getCutSection({ ...request, connectors:[connector] });
+      expect(custom.snapPositions.length).toBeGreaterThan(9);
+      expect(custom.snapPositions).not.toEqual(initial.snapPositions);
+      expect(custom.xy).toEqual(initial.xy);
+      expect(await client.getCutSection({ ...request, connectors:[connector], snapProfile:{space:0.8,bulge:0.2} })).toMatchObject({ok:false});
+    }
+    const pair = [connector, { ...connector, position: [position[0]+4.1,position[1],position[2]] }];
+    expect((await client.getCutSection({ ...request, connectors:pair })).invalidConnectors).toEqual([]);
     if (type === 'plug') {
       const preview = await client.getCutPieces(request);
       const grouping = { center:request.center, rotation:request.rotation, toggled:[preview.pieces[0].id] };

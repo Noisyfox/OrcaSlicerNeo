@@ -945,7 +945,9 @@ Verify this distinction with a multipart, multi-filament fixture.
 
 A left click places a connector only inside an active cross-section of the
 target, excluding holes. Dragging an existing connector moves it on the cut
-plane. A left drag starting elsewhere, including on an empty part of the
+plane while its center remains over an active contour. Crossing a hole or the
+outer contour retains the last accepted position. In the editor, the
+camera-facing group is hidden to expose the capped opposite group. A left drag starting elsewhere, including on an empty part of the
 cross-section, orbits the camera without changing the connector layout.
 
 When the cut plane moves, project each connector center orthogonally onto
@@ -954,6 +956,15 @@ Tilting the plane can change spacing. Revalidate the resulting layout,
 identify connectors outside the usable section or in conflict, and disable
 Perform cut until the layout is valid.
 [Native connector projection and validation](../packages/slicer-wasm/cpp/src/slic3r/GUI/Gizmos/GLGizmoCut.cpp).
+
+Set connector type and dimensions before placement. Shift adds to the selection
+and Alt removes from it by click or rectangle. A right click removes the hit
+connector. The default diameter is 2.5 mm with zero diameter tolerance.
+Prism dowels use a 0.05 mm marker while editing. Snap previews and applied
+connectors use the same native mesh and layout-wide space and bulge values.
+Validate the nominal footprint against active contours, the transformed
+connector bounds against solid bounds and nominal radii for overlap. Confirm
+can retain an invalid layout so the user can reposition the cut before applying.
 
 Within the Cut draft, distinguish the last confirmed connector layout from
 the changes made during the current visit to the connector editor. Confirm

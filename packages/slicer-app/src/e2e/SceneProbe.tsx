@@ -250,9 +250,20 @@ export function SceneE2eProbe({ activeTab, sceneInteraction, glVolumes, previewV
         }
       });
       const cut = sceneInteraction.cut, draft = cut.previewDraft;
+      let snap: { triangles: number; minGap: number; width: number } | null = null;
+      const pin = scene.getObjectByName('Snap connector');
+      if (pin instanceof THREE.Mesh) {
+        const points = pin.geometry.getAttribute('position');
+        let gap = Infinity, max = 0;
+        for (let i = 0; i < points.count; i++) {
+          const x = Math.abs(points.getX(i));
+          gap = Math.min(gap,x); max = Math.max(max,x);
+        }
+        snap = { triangles: points.count/3, minGap: gap*2, width: max*2 };
+      }
       const visibleSides: boolean[] = [];
       scene.traverseVisible(obj => { if (obj.userData.piece) visibleSides.push(obj.userData.showUpper); });
-      return { handles, surface, visibleSides, connectors: cut.connectors, center: draft?.center, rotation: draft?.rotation };
+      return { handles, surface, visibleSides, snap, sectionLoops: cut.section?.loops.length, connectors: cut.connectors, center: draft?.center, rotation: draft?.rotation };
     },
     cutPreviewBounds: () => {
       const bounds = new THREE.Box3();

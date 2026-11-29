@@ -1,4 +1,4 @@
-import { cutConnectorSelectionJourney, cutPlacementJourney } from './cut-parity-journey';
+import { cutConnectorSelectionJourney, cutPlacementJourney, cutSnapJourney } from './cut-parity-journey';
 import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
 import { stat } from 'node:fs/promises';
@@ -73,4 +73,8 @@ test('plane bounds, isolation and one-sided regrouping', async ({}, info) => {
 
 test('connector presets, multi-selection, rectangular selection and right-click deletion', async ({}, info) => {
   await runCutJourney(info, cutConnectorSelectionJourney);
+});
+
+test('Snap preview matches its editable profile and invalid layouts can be confirmed', async ({}, info) => {
+  await runCutJourney(info, cutSnapJourney);
 });

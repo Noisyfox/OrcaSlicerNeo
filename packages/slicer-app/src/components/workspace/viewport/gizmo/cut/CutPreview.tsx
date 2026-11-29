@@ -34,10 +34,10 @@ export function CutPreview({ target, pose, revision, volumes, cut }: {
     (key, result, request) => setReply({ key, result, request })), [runtime]);
   const liveRevision = useHistoryNavigationStore(s => s.status?.revision);
   const stale = liveRevision !== undefined && revision !== liveRevision;
-  const connectors = cut.connectors;
+  const connectors = cut.connectors, snapProfile = cut.snapProfile;
   const request: CutSectionRequest | null = useMemo(() => revision === null || stale ? null : ({
-    revision, connectors, grouping: pose.grouping, center: pose.center, rotation: pose.rotation, objectId: target.objectId, instanceId: target.instanceId,
-  }), [revision, stale, connectors, pose.grouping, pose.center, pose.rotation, target]);
+    revision, connectors, snapProfile, grouping: pose.grouping, center: pose.center, rotation: pose.rotation, objectId: target.objectId, instanceId: target.instanceId,
+  }), [revision, stale, connectors, snapProfile, pose.grouping, pose.center, pose.rotation, target]);
   // Moving a connector invalidates validation, but leaves the placement contours intact.
   const key = useMemo(() => JSON.stringify([target.objectId, target.instanceId, target.signature, revision, pose.center, pose.rotation, pose.grouping]),
     [target, revision, pose.center, pose.rotation, pose.grouping]);
@@ -65,7 +65,7 @@ export function CutPreview({ target, pose, revision, volumes, cut }: {
   }, [pose, material]);
   useEffect(() => () => material.dispose(), [material]);
   return <>
-    <CutConnectorViewport cut={cut} section={contours} />
+    <CutConnectorViewport cut={cut} section={contours} snapPositions={reply?.request.snapProfile === snapProfile ? contours?.snapPositions : undefined}/>
     {!cut.editor && volumes.map(v => <mesh key={v.buffer.volumeId} geometry={v.geometry} material={material} dispose={null}
       matrixAutoUpdate={false} matrix={matrixFromTransform(v.instanceTransform).multiply(matrixFromTransform(v.volumeTransform))}
       renderOrder={1} raycast={noRaycast}/>)}

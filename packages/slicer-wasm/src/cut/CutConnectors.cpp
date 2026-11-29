@@ -6,55 +6,59 @@
 #include <set>
 
 namespace Slic3r::Neo::Cutting {
-std::vector<size_t> invalid_cut_connectors(const ModelObject& source, int instance, const Transform3d& plane,
-                                           const CutConnectors& connectors)
+indexed_triangle_set connector_mesh(const CutConnectorAttributes& attr, const SnapProfile& snap)
 {
-    std::map<double, ExPolygons> sections;
-    const auto fits = [&](const Vec3d& local, double z, double radius) {
-        auto [it, inserted] = sections.try_emplace(z);
-        if (inserted) {
-            Transform3d section = plane;
-            section.translation() += z * plane.linear().col(2);
-            it->second = cut_section(source, *source.instances.at(instance), section);
-        }
-        const auto usable = offset_ex(it->second, -scale_(radius));
-        const auto point = Point::new_scale(local);
-        return std::any_of(usable.begin(), usable.end(), [&](const ExPolygon& p) { return p.contains(point); });
-    };
+    if (attr.type == CutConnectorType::Snap) return its_make_snap(1., 1., snap.space, snap.bulge);
+    const int sectors = attr.shape == CutConnectorShape::Circle ? 360 : attr.shape == CutConnectorShape::Square ? 4 :
+                        attr.shape == CutConnectorShape::Hexagon ? 6 : 3;
+    if (attr.style == CutConnectorStyle::Prism) return its_make_cylinder(1., 1., 2.*PI/sectors);
+    if (attr.type == CutConnectorType::Dowel) return its_make_frustum_dowel(1., 1., sectors);
+    return its_make_frustum(1., 1., 2.*PI/sectors);
+}
+
+std::vector<size_t> invalid_cut_connectors(const ModelObject& source, int instance, const Transform3d& plane,
+                                           const CutConnectors& connectors, const SnapProfile& snap, const ConnectorFootprint& fits)
+{
+    if (connectors.empty()) return {};
+    const auto bounds = source.instance_bounding_box(instance);
+    std::map<CutConnectorAttributes, BoundingBoxf3> shape_bounds;
     std::set<size_t> invalid;
     for (size_t i = 0; i < connectors.size(); ++i) {
         const auto& c = connectors[i];
-        const Vec3d local = plane.inverse() * c.pos;
-        const double radius = c.radius + c.radius_tolerance, depth = c.height + c.height_tolerance;
-        if (!c.pos.allFinite() || !std::isfinite(radius) || !std::isfinite(depth) || c.radius <= 0. || c.height <= 0. ||
-            c.radius_tolerance < 0. || c.height_tolerance < 0. || std::abs(local.z()) > EPSILON ||
-            !fits(local, 0., radius) || !fits(local, depth, radius) ||
-            (c.attribs.type == CutConnectorType::Dowel && !fits(local, -depth, radius))) invalid.insert(i);
-        for (size_t j = 0; j < i; ++j) {
-            const auto& other = connectors[j];
-            if ((other.pos-c.pos).norm() < radius+other.radius+other.radius_tolerance) {
+        if (!c.pos.allFinite() || !std::isfinite(c.radius) || !std::isfinite(c.height) ||
+            !(c.radius > 0 && c.height > 0 && c.radius_tolerance >= 0 && c.height_tolerance >= 0) ||
+            std::abs((plane.inverse()*c.pos).z()) > EPSILON) {
+            invalid.insert(i); continue;
+        }
+        Transform3d frame = plane;
+        frame.translation() = c.pos;
+        auto [it, inserted] = shape_bounds.try_emplace(c.attribs);
+        if (inserted) it->second = bounding_box(connector_mesh(c.attribs, snap));
+        const auto extent = it->second.transformed(frame * Geometry::scale_transform(Vec3d(c.radius, c.radius, c.height)));
+        if (!bounds.contains(extent) || !fits(c.pos)) invalid.insert(i);
+        const auto shape = c.attribs.shape;
+        const int samples = shape == CutConnectorShape::Circle ? 60 : shape == CutConnectorShape::Square ? 4 :
+                            shape == CutConnectorShape::Hexagon ? 6 : 3;
+        for (int j = 0; !invalid.count(i) && j < samples; ++j) {
+            const double a = 2.*PI*j/samples;
+            if (!fits(frame * Vec3d(-c.radius*std::sin(a), c.radius*std::cos(a), 0.))) invalid.insert(i);
+        }
+        for (size_t j = 0; j < i; ++j)
+            if ((connectors[j].pos-c.pos).norm() < c.radius+connectors[j].radius) {
                 invalid.insert(i); invalid.insert(j);
             }
-        }
     }
     return { invalid.begin(), invalid.end() };
 }
 
 void add_cut_connectors(ModelObject& staged, const Vec3d& instance_offset, const Transform3d& plane,
-                        const CutConnectors& connectors)
+                        const CutConnectors& connectors, const SnapProfile& snap)
 {
     size_t id = staged.cut_id.connectors_cnt();
     for (const auto& c : connectors) {
         const auto attr = c.attribs;
         const bool dowel = attr.type == CutConnectorType::Dowel;
-        const int sectors = attr.shape == CutConnectorShape::Circle ? 360 : attr.shape == CutConnectorShape::Square ? 4 :
-                            attr.shape == CutConnectorShape::Hexagon ? 6 : 3;
-        indexed_triangle_set mesh;
-        if (attr.type == CutConnectorType::Snap) mesh = its_make_snap(1., 1., 0.3, 0.15);
-        else if (attr.style == CutConnectorStyle::Prism) mesh = its_make_cylinder(1., 1., 2.*PI/sectors);
-        else if (dowel) mesh = its_make_frustum_dowel(1., 1., sectors);
-        else mesh = its_make_frustum(1., 1., 2.*PI/sectors);
-        auto* volume = staged.add_volume(TriangleMesh(std::move(mesh)), ModelVolumeType::NEGATIVE_VOLUME);
+        auto* volume = staged.add_volume(TriangleMesh(connector_mesh(attr, snap)), ModelVolumeType::NEGATIVE_VOLUME);
         Transform3d frame = plane;
         frame.translation() = c.pos-instance_offset;
         if (!dowel) frame.translation() += plane.linear().col(2) * (0.5*c.height);

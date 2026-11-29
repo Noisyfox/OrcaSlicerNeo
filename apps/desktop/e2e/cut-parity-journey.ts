@@ -19,6 +19,8 @@ export async function cutPlacementJourney(page: Page) {
     const probe = (window as any).__orcaE2e, { center, max } = probe.selectionBoundsWorld();
     return probe.projectWorldToScreen([max[0] + 3, center[1] + 4, center[2]]);
   });
+  await expect.poll(() => page.evaluate(() => (window as any).__orcaE2e.cutGizmoEvidence().sectionLoops ?? 0),
+    { timeout: 30_000 }).toBeGreaterThan(0);
   await page.mouse.click(rect.x + platePoint.x, rect.y + platePoint.y);
   await expect(page.getByTestId('history-undo')).toHaveAccessibleName('Undo Flip cut plane');
   await viewport.focus(); await page.keyboard.press('ArrowUp');
@@ -77,4 +79,38 @@ export async function cutConnectorSelectionJourney(page: Page) {
   expect((await items()).length).toBe(3);
   await viewport.focus(); await page.keyboard.press('Control+a'); await page.keyboard.press('Delete');
   await expect.poll(async () => (await items()).length).toBe(0);
+}
+
+export async function cutSnapJourney(page: Page) {
+  const { viewport, panel, objects } = await openCutPrimitive(page);
+  await panel.getByRole('button',{name:'Connectors'}).click();
+  const editor = page.getByTestId('cut-connectors');
+  const type = editor.getByRole('combobox',{name:'Type',exact:true});
+  await type.click(); await page.getByRole('option',{name:'Snap',exact:true}).click();
+  const rect = (await viewport.locator('canvas[data-engine^="three.js"]').boundingBox())!;
+  const center = await page.evaluate(() => {
+    const p = (window as any).__orcaE2e, {center} = p.selectionBoundsWorld();
+    p.setCameraView([center[0],center[1],180],center); return p.projectWorldToScreen(center);
+  });
+  await page.mouse.click(rect.x+center.x,rect.y+center.y);
+  const snap = () => page.evaluate(() => (window as any).__orcaE2e.cutGizmoEvidence().snap);
+  await expect.poll(async () => (await snap())?.triangles ?? 0).toBeGreaterThan(100);
+  const before = await snap();
+  const field = async (name: string, value: string) => {
+    const input = editor.getByRole('spinbutton',{name,exact:true});
+    await input.fill(value); await input.press('Enter');
+  };
+  await field('Space (%)','40'); await field('Bulge (%)','25');
+  await expect.poll(async () => (await snap())?.minGap ?? 0).toBeGreaterThan(before.minGap);
+  await expect.poll(async () => (await snap())?.width ?? 0).toBeGreaterThan(before.width);
+  await field('Depth (mm)','300');
+  await expect(editor.getByRole('alert')).toBeVisible();
+  await editor.getByRole('button',{name:'Confirm'}).click();
+  await expect(panel.getByRole('button',{name:'Perform cut'})).toBeDisabled();
+  await panel.getByRole('button',{name:'Connectors (1)'}).click();
+  await expect(editor.getByRole('spinbutton',{name:'Bulge (%)'})).toHaveValue('25');
+  await field('Depth (mm)','3'); await expect(editor.getByRole('alert')).toHaveCount(0);
+  await editor.getByRole('button',{name:'Confirm'}).click();
+  await panel.getByRole('button',{name:'Perform cut'}).click();
+  await expect(objects).toHaveCount(2,{timeout:60_000});
 }

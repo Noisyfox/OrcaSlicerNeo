@@ -3341,10 +3341,15 @@ export function createClient(
               !Number.isSafeInteger(loop.count) || loop.count < 3) throw new Error('Invalid Cut section loop');
           return { count: loop.count, hole: loop.hole };
         });
-        if (loops.reduce((n, loop) => n + loop.count * 2, 0) !== floats) throw new Error('Invalid Cut section length');
+        const xyFloats = loops.reduce((n, loop) => n + loop.count * 2, 0);
+        const snapFloats = floats - xyFloats;
+        if (snapFloats < 0 || snapFloats % 9 || !!snapFloats !== !!request.connectors?.some(c => c.type === 'snap'))
+          throw new Error('Invalid Cut section length');
+        const values = new Float32Array(m.HEAPU8.buffer, ptr, floats);
         if (!Array.isArray(raw.invalidConnectors) || !raw.invalidConnectors.every(v => normalizeCount(v) !== null))
           throw new Error('Invalid Cut connector validation result');
-        return { ok: true, loops, invalidConnectors: raw.invalidConnectors as number[], xy: new Float32Array(m.HEAPU8.buffer, ptr, floats).slice() };
+        return { ok: true, loops, invalidConnectors: raw.invalidConnectors as number[], xy: values.slice(0,xyFloats),
+          snapPositions: snapFloats ? values.slice(xyFloats) : undefined };
       } finally { if (ptr) m._free(ptr); }
     },
 

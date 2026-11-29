@@ -9,12 +9,12 @@ import type { GLVolume } from '../../GLVolume';
 import { matrixFromTransform } from '../../transformDeltaMath';
 
 export type CutPose = Pick<CutRequest, 'center' | 'rotation'>;
-type Draft = CutPose & Pick<CutRequest, 'upper' | 'lower' | 'asParts' | 'grouping' | 'connectors' | 'groove'>;
+type Draft = CutPose & Pick<CutRequest, 'upper' | 'lower' | 'asParts' | 'grouping' | 'connectors' | 'groove' | 'snapProfile'>;
 type ConnectorSettings = Omit<CutConnector, 'position'>;
 const defaultConnector: ConnectorSettings = {
   type: 'plug', shape: 'circle', style: 'prism', diameter: 2.5, depth: 3, diameterTolerance: 0, depthTolerance: 0.1, angle: 0,
 };
-type ConnectorLayout = { items: CutConnector[]; selected: number[]; template: ConnectorSettings; rotation: CutPose['rotation'] };
+type ConnectorLayout = { snapProfile?: Draft['snapProfile']; items: CutConnector[]; selected: number[]; template: ConnectorSettings; rotation: CutPose['rotation'] };
 type ConnectorVisit = {
   layout: ConnectorLayout;
   history: CutEditHistory<ConnectorLayout>;
@@ -118,17 +118,19 @@ export class CutSession {
     return this.draft && this.editor && this.editor.rotation !== this.draft.rotation
       ? { ...this.draft, rotation: this.editor.rotation } : this.draft;
   }
-  private validation: { pose: CutPose; grouping: Draft['grouping']; list: CutConnector[]; invalid: number[] } | null = null;
+  get snapProfile() { return this.editor?.snapProfile ?? this.draft?.snapProfile; }
+  private validation: { snapProfile?: Draft['snapProfile']; pose: CutPose; grouping: Draft['grouping']; list: CutConnector[]; invalid: number[] } | null = null;
   get connectors() { return this.editor?.items ?? this.draft?.connectors; }
   get invalidConnectors() {
     const v = this.validation;
-    return v && v.list === this.connectors && v.pose.center === this.draft?.center &&
+    return v && v.snapProfile === this.snapProfile && v.list === this.connectors && v.pose.center === this.draft?.center &&
       v.pose.rotation === this.previewDraft?.rotation && v.grouping === this.draft.grouping ? v.invalid : null;
   }
   get connectorsReady() { return !this.connectors?.length || this.invalidConnectors?.length === 0; }
-  validateConnectors(pose: CutPose, list: CutConnector[], invalid: number[]) {
-    if (this.connectors !== list || pose.center !== this.draft?.center || pose.rotation !== this.previewDraft?.rotation) return;
-    this.validation = { pose, grouping: this.draft?.grouping, list, invalid }; this.emit();
+  validateConnectors(pose: CutPose & Pick<Draft, 'grouping' | 'snapProfile'>, list: CutConnector[], invalid: number[]) {
+    if (this.connectors !== list || pose.center !== this.draft?.center || pose.rotation !== this.previewDraft?.rotation ||
+        pose.grouping !== this.draft?.grouping || pose.snapProfile !== this.snapProfile) return;
+    this.validation = { snapProfile: pose.snapProfile, pose, grouping: pose.grouping, list, invalid }; this.emit();
   }
   private sectionReply: { pose: CutPose; grouping: Draft['grouping']; section: CutSection } | null = null;
   setSection(pose: CutPose, grouping: Draft['grouping'], section: CutSection) {
@@ -164,7 +166,7 @@ export class CutSession {
     if (!this.draft || !this.bothGroups || this.start || this.connectorVisit || this.draft.asParts || this.draft.groove || this.busy ||
         this.draft.upper === 'discard' || this.draft.lower === 'discard') return;
     this.connectorVisit = {
-      layout: { items: this.draft.connectors ?? [], selected: this.draft.connectors?.length ? [0] : [], template: this.draft.connectors?.[0] ?? defaultConnector, rotation: this.draft.rotation },
+      layout: { snapProfile: this.draft.snapProfile, items: this.draft.connectors ?? [], selected: this.draft.connectors?.length ? [0] : [], template: this.draft.connectors?.[0] ?? defaultConnector, rotation: this.draft.rotation },
       history: new CutEditHistory(), start: null,
     };
     this.notify();
@@ -221,11 +223,14 @@ export class CutSession {
     if (next.length !== items.length) this.setConnectorLayout({ ...this.editor, items: next, selected: [] },
       all ? 'Remove all connectors' : 'Remove connector');
   }
+  changeSnapProfile(profile: NonNullable<Draft['snapProfile']>) {
+    if (this.editor) this.setConnectorLayout({ ...this.editor, snapProfile: profile }, 'Change Snap profile');
+  }
   endConnectorEdit(confirm: boolean) {
-    if (!this.editor || (confirm && !this.connectorsReady)) return;
-    const { items, rotation } = this.editor;
+    if (!this.editor) return;
+    const { items, rotation, snapProfile } = this.editor;
     this.connectorVisit = null;
-    if (confirm) this.update({ rotation, connectors: items.length ? items : undefined }, 'Confirm connectors');
+    if (confirm) this.update({ rotation, snapProfile, connectors: items.length ? items : undefined }, 'Confirm connectors');
     this.notify();
   }
   pickPiece: ((ray: Ray) => void) | null = null;
@@ -238,7 +243,7 @@ export class CutSession {
   }
   private history = new CutEditHistory<Draft>();
   private start: CutCheckpoint<Draft> | null = null;
-  private remembered: { signature: string; pose: CutPose; connectors?: CutConnector[]; groove?: CutGroove } | null = null;
+  private remembered: { signature: string; pose: CutPose; connectors?: CutConnector[]; snapProfile?: Draft['snapProfile']; groove?: CutGroove } | null = null;
   constructor(private readonly emit: () => void) {}
 
   open(target: CutTarget, revision: number | null) {
@@ -246,16 +251,17 @@ export class CutSession {
     if (this.remembered?.signature !== target.signature) this.savedGroove = undefined;
     this.target = target;
     this.revision = revision;
-    const pose = this.remembered?.signature === target.signature ? this.remembered.pose : target.initial;
+    const saved = this.remembered?.signature === target.signature ? this.remembered : null;
     this.connectorVisit = null; this.validation = null; this.grooveReply = null;
-    this.draft = { ...pose, groove: this.remembered?.signature === target.signature ? this.remembered.groove : undefined, connectors: this.remembered?.signature === target.signature ? this.remembered.connectors : undefined, upper: 'place', lower: 'keep', asParts: false };
+    this.draft = { ...(saved?.pose ?? target.initial), snapProfile: saved?.snapProfile, groove: saved?.groove,
+      connectors: saved?.connectors, upper: 'place', lower: 'keep', asParts: false };
     this.history = new CutEditHistory(); this.start = null;
     this.notify();
   }
   close(remember = true) {
     if (!this.target || !this.draft) return;
-    const { center, rotation, connectors, groove } = this.start?.state ?? this.draft;
-    this.remembered = remember ? { signature: this.target.signature, pose: { center, rotation }, connectors, groove } : null;
+    const { center, rotation, connectors, groove, snapProfile } = this.start?.state ?? this.draft;
+    this.remembered = remember ? { signature: this.target.signature, pose: { center, rotation }, connectors, groove, snapProfile } : null;
     this.connectorVisit = null; this.validation = null; this.grooveReply = null;
     this.target = null; this.draft = null; this.start = null;
     this.history = new CutEditHistory();

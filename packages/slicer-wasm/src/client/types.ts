@@ -944,6 +944,7 @@ export interface CutConnector {
   angle: number;
 }
 export interface CutRequest {
+  snapProfile?: { space: number; bulge: number };
   groove?: CutGroove;
   connectors?: CutConnector[];
   objectId: number;
@@ -959,10 +960,10 @@ export interface CutRequest {
   keepPainting: boolean;
   openEdges: 'ask' | 'repair' | 'apply';
 }
-export type CutSectionRequest = Pick<CutRequest, 'objectId' | 'instanceId' | 'revision' | 'center' | 'rotation' | 'grouping' | 'connectors' | 'groove'>;
+export type CutSectionRequest = Pick<CutRequest, 'objectId' | 'instanceId' | 'revision' | 'center' | 'rotation' | 'grouping' | 'connectors' | 'groove' | 'snapProfile'>;
 export type CutPiecesResult = { ok: true; positions: Float32Array; pieces: Array<{ id: number; upper: boolean; triangles: number }> }
   | { ok: false; error: string };
-export type CutSectionResult = { ok: true; invalidConnectors: number[]; xy: Float32Array; loops: Array<{ count: number; hole: boolean }> }
+export type CutSectionResult = { ok: true; snapPositions?: Float32Array; invalidConnectors: number[]; xy: Float32Array; loops: Array<{ count: number; hole: boolean }> }
   | { ok: false; error: string };
 export type CutResult = ModelMutationResult<{ changed: true; newObjectIds: number[]; objects: ModelObjectStructure[] }>
   | { ok: true; changed: false; warning: 'open_edges' };
