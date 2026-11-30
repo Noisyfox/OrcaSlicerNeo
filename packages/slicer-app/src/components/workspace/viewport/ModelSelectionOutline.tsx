@@ -51,9 +51,11 @@ export function ModelSelectionOutline({ geometry: source, colour, opacity, trans
   }, []);
   // In the installed drei version screenspace=false uses pixel offsets;
   // true uses world units. angle=0 preserves our uniform per-face normals.
+  // Draw opaque outlines after the body even when Fix Model remounts both
+  // materials in a different order. Translucent surfaces use depth sorting.
   return <mesh geometry={geometry} material={carrierMaterial} raycast={NO_OUTLINE_RAYCAST} dispose={null}>
     <Outlines name={MODEL_OUTLINE_NAME} color={modelOutlineColour(colour)}
-    opacity={opacity} transparent={transparent}
+    renderOrder={transparent ? 0 : 1} opacity={opacity} transparent={transparent}
     thickness={MODEL_OUTLINE_PIXELS} screenspace={false} angle={0} toneMapped={false}
     onUpdate={object => { group.current = object; }} />
   </mesh>;
