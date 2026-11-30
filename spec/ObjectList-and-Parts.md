@@ -626,6 +626,21 @@ preserves object and instance identity, part order and configuration. Selection
 follows the repaired part's new ID. Changed objects are placed on the bed
 using Orca's normal placement policy and all member plates are refreshed.
 
+Object and part multiselection repairs the selected targets. The plate menu
+and each plate group in the tree offer Fix All for that plate and Fix All
+Plates for the project. Plate membership is resolved from native instance
+membership; a shared object is processed once. The project-wide action
+includes objects outside the plates. A mesh warning beside an object or part
+also opens its repair command.
+
+As in Orca, a failed part keeps its original mesh and processing continues.
+Cancel keeps completed parts and discards the current and remaining work.
+Both WASM variants can receive Cancel through the renderer while a part is
+being calculated. Publication waits for that synchronous Worker call to return.
+The final notification identifies repaired and failed targets, unchanged target
+count, painting loss, and cancellation. A failure inside a multipart object
+can be reported alongside successfully repaired parts in the same Undo step.
+
 One operation produces one Undo step when geometry changes. A healthy mesh
 keeps its original identity, painting, plate revisions and history. The result
 notification reports whether the target changed and whether painting was lost.

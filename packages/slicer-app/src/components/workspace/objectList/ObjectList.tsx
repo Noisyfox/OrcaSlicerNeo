@@ -20,6 +20,8 @@ import {
   type ObjectListValidity,
   type SelectableRow,
 } from './projection';
+import { FixModelWarning } from './FixModelWarning';
+import { fixModel } from './modelRepair';
 import { prepareObjectListMutation, assignFilamentInList, renameObjectInList, renamePartInList, setObjectPrintableInList, setInstancePrintableInList, setObjectsAutoDropInList } from './actions';
 import { selectedAutoDropObjects } from './autoDrop';
 import { reorderObjectsInList, reorderVolumesInList } from './structuralActions';
@@ -419,6 +421,10 @@ export function ObjectList({ sceneInteraction }: { sceneInteraction: SceneIntera
           <button
             type="button"
             aria-expanded={!collapsedGroups[group.key]}
+            onContextMenu={event => {
+              if (group.kind === 'plate' && group.plateId)
+                openContextMenu(event, { kind: 'plate', plateId: group.plateId });
+            }}
             onClick={() => setCollapsedGroups((current) => ({ ...current, [group.key]: !current[group.key] }))}
             className="mb-1 flex h-5 w-full items-center gap-1 rounded-[2px] bg-panel-header px-1 text-left text-xs font-semibold text-muted-foreground"
             data-testid={`plate-group-label-${group.kind === 'unprintable' ? 'unprintable' : group.plateId}`}
@@ -505,6 +511,8 @@ export function ObjectList({ sceneInteraction }: { sceneInteraction: SceneIntera
               {validity !== 'valid' && <ObjectValidityBadge validity={validity} objectId={obj.id} />}
             </Button>
             <div className="absolute inset-y-0 right-1 flex items-center gap-2">
+              <FixModelWarning parts={obj.volumes} disabled={restorePhase !== 'idle' || !!sceneInteraction?.gizmo}
+                onFix={() => void fixModel(platform, { kind: 'objects', ids: [obj.id] }, sceneInteraction)} />
               {obj.volumes.length > 1 && <Box className="size-3.5 text-primary-hover" aria-label="Assembly" />}
               <Checkbox
                 className="object-list-printable size-4"
@@ -586,6 +594,8 @@ export function ObjectList({ sceneInteraction }: { sceneInteraction: SceneIntera
                       ) : <span className="min-w-0 truncate">{vol.name}</span>}
                     </Button>
                     <div className="absolute inset-y-0 right-1 flex items-center gap-2">
+                    <FixModelWarning parts={[vol]} disabled={restorePhase !== 'idle' || !!sceneInteraction?.gizmo}
+                      onFix={() => void fixModel(platform, { kind: 'parts', ids: [vol.id] }, sceneInteraction)} />
                     <FilamentAssignmentCell
                       snapshot={filamentSnapshot}
                       kind="part"

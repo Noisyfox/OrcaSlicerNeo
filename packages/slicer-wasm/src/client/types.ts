@@ -986,6 +986,7 @@ export interface ModelVolumeStructure {
   type: VolumeType;
   /** Whether this volume can be split into multiple parts. */
   isSplittable: boolean;
+  meshWarning?: { openEdges: number; repairedErrors: number };
 }
 
 export interface ModelInstanceStructure {

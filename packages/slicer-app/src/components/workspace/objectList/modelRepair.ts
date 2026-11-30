@@ -2,19 +2,26 @@ import type { PlatformCapabilities, SlicerRuntime } from '@orca/platform-contrac
 import type { ReorderStructureResult } from '@slicer/client';
 import { loadMeshBooleanPreferences, useMeshBooleanStore } from '@/stores/useMeshBooleanStore';
 import { useNotificationStore } from '@/stores/useNotificationStore';
+import { useProjectStore } from '@/stores/useProjectStore';
 import { usePlateSessionStore } from '@/stores/usePlateSessionStore';
 import { historyContextForStructure, runExclusiveProjectOperation, runProjectHistoryMutation } from '../actions/historyMutation';
 import type { SceneInteractionController } from '../viewport/SceneInteractionController';
 import { prepareObjectListMutation, refreshAfterModelMutation } from './actions';
+import { prepareRepairs } from './prepareRepairs';
+import { repairGroups, type RepairScope } from './repairScope';
 
-type RepairTarget = { objectId: number; volumeId?: number };
 type RepairResult = ReorderStructureResult | { ok: true; unchanged: true };
+
+let preparingRepair = false;
 
 export async function fixModel(
   platform: Pick<PlatformCapabilities, 'runtime' | 'preferences'>,
-  target: RepairTarget,
+  scope: RepairScope,
   scene?: SceneInteractionController | null,
 ): Promise<void> {
+  if (preparingRepair || useMeshBooleanStore.getState().busy) return;
+  preparingRepair = true;
+  const generation = useProjectStore.getState().projectGeneration;
   const notices = useNotificationStore.getState();
   const token = notices.beginOperation({ title: 'Fix Model', key: 'model-repair', message: 'Preparing repair…',
     severity: 'info', plateId: usePlateSessionStore.getState().snapshot?.currentPlateId ?? '' });
@@ -27,36 +34,38 @@ export async function fixModel(
     if (!prepared.ok) throw new Error(prepared.error ?? 'Finish the current edit before repairing a model.');
     await loadMeshBooleanPreferences(platform.preferences);
     await runExclusiveProjectOperation(admission => platform.runtime.runExclusiveMeshOperation(async owner => {
+      if (generation !== useProjectStore.getState().projectGeneration)
+        throw new Error('The project changed before repair could start.');
       const runtime = owner as SlicerRuntime;
       acquired = true;
-      useMeshBooleanStore.setState({ busy: true, repairProgress: 'Preparing repair…' });
+      let canceled = false;
+      const cancel = () => {
+        canceled = true;
+        useMeshBooleanStore.setState({ repairProgress: 'Canceling after the current calculation…', cancelRepair: null });
+      };
+      useMeshBooleanStore.setState({ busy: true, repairProgress: 'Preparing repair…', cancelRepair: cancel });
       releaseScene = scene?.deferNotifications();
       const structure = await runtime.getModelStructure();
-      const object = structure.objects.find(item => item.id === target.objectId);
-      const volumes = object?.volumes.filter(item => target.volumeId === undefined || item.id === target.volumeId);
-      if (!structure.ok || !object || !volumes?.length) throw new Error('The selected model no longer exists.');
-      const replacements = new Map<number, number>();
+      if (!structure.ok) throw new Error(structure.error);
+      const plate = scope.kind === 'plate' ? await runtime.getPlateSessionSnapshot() : undefined;
+      if (plate && !plate.ok) throw new Error(plate.error);
+      const groups = repairGroups(scope, structure.objects, plate);
+      if (!groups.length) throw new Error('No models to repair.');
       let context = historyContextForStructure(scene);
-      let removedPainting = false;
+      let summary: Awaited<ReturnType<typeof prepareRepairs>>;
       const committed = await runProjectHistoryMutation<RepairResult>(runtime, 'Fix Model', async () => {
-        for (const part of volumes) {
-          useMeshBooleanStore.setState({ repairProgress: part.name || object.name });
-          const result = await runtime.prepareModelRepair(object.id, part.id, useMeshBooleanStore.getState().keepPainting);
-          if (!result.ok) throw new Error(result.error);
-          if (result.outcome === 'failed') throw new Error(part.name + ': ' + result.reason);
-          if (result.outcome === 'repaired') {
-            replacements.set(part.id, result.volumeId);
-            removedPainting ||= result.paintingRemoved;
-          }
-        }
-        if (!replacements.size) return { ok: true, unchanged: true };
-        return runtime.applyModelRepairs([...replacements.keys()]);
+        summary = await prepareRepairs(runtime, groups, useMeshBooleanStore.getState().keepPainting,
+          ({ completed, total, name }) => useMeshBooleanStore.setState({ repairProgress: (completed + 1) + ' / ' + total + ' · ' + name }),
+          () => canceled);
+        useMeshBooleanStore.setState({ cancelRepair: null, repairProgress: 'Finishing repair…' });
+        if (!summary.replacements.size) return { ok: true, unchanged: true };
+        return runtime.applyModelRepairs([...summary.replacements.keys()]);
       }, scene, {
         admission,
         contextReceipt: result => {
           if (!result.ok || 'unchanged' in result) return { structure: 'preserved', activePlateId: context.activePlateId };
           context = { ...context, selection: { ...context.selection,
-            partIds: context.selection.partIds.map(id => replacements.get(id) ?? id) } };
+            partIds: context.selection.partIds.map(id => summary.replacements.get(id) ?? id) } };
           return { structure: { ok: true, objects: result.objects }, selection: context.selection,
             activePlateId: result.plateSession.currentPlateId };
         },
@@ -67,15 +76,13 @@ export async function fixModel(
         },
       });
       if (!committed.result.ok) throw new Error(committed.result.error);
-      const name = target.volumeId === undefined ? object.name : volumes[0].name;
-      const message = replacements.size ? 'Repaired ' + name + '.' : name + ' needed no repair.';
-      notices.finishOperation(token, { title: 'Fix Model', severity: removedPainting ? 'warning' : 'info',
-        message: message + (removedPainting ? ' Painting was removed.' : '') });
+      notices.finishOperation(token, { title: 'Fix Model', severity: summary!.severity, message: summary!.message });
     }));
   } catch (error) {
     notices.finishOperation(token, { title: 'Fix Model', message: error instanceof Error ? error.message : String(error), severity: 'error' });
   } finally {
-    if (acquired) useMeshBooleanStore.setState({ busy: false, repairProgress: null });
+    preparingRepair = false;
+    if (acquired) useMeshBooleanStore.setState({ busy: false, repairProgress: null, cancelRepair: null });
     releaseScene?.();
   }
 }
