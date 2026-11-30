@@ -122,6 +122,7 @@ export interface MockModuleOptions {
   /** Protocol fixture only: geometry correctness is tested with real WASM. */
   arrangementResult?: unknown;
   /** Protocol/interaction fixture only; real WASM owns all Boolean geometry. */
+  repairOutcome?: (volumeId: number) => 'unchanged' | 'failed' | 'repaired';
   meshBooleanResult?: 'success' | 'empty' | 'positive-parts-only';
   /** Warning metadata returned by the native BBS project-load bridge. */
   embeddedPresetWarnings?: Partial<NonNullable<ProjectLoadResult['embeddedPresetWarnings']>>;
@@ -584,7 +585,7 @@ export function createMockModule(opts: MockModuleOptions = {}): MockModule {
   type MockHistoryEntry = MockHistoryState & { id: string; label: string; category: 'project'; context: any };
   let historyEntries: MockHistoryEntry[] = [];
   let historyCursor = 0;
-  let historyTransaction: { id: string; label: string; category: 'project'; before: MockHistoryState; beforeContext: any; targets: Array<{ scope: 'project' | 'object' | 'part' | 'plate'; id: string }> } | null = null;
+  let historyTransaction: { id: string; label: string; category: 'project'; before: MockHistoryState; beforeContext: any; repairs?: Map<number, number>; targets: Array<{ scope: 'project' | 'object' | 'part' | 'plate'; id: string }> } | null = null;
   const historyNestedTransactions: Array<{ id: string; before: MockHistoryState; beforeContext: any }> = [];
   let nextHistoryTransactionId = 1;
   let nextHistoryEntryId = 1;
@@ -3690,6 +3691,36 @@ export function createMockModule(opts: MockModuleOptions = {}): MockModule {
       const affectedBefore = objectPlateIds[oi] ? [objectPlateIds[oi]] : [];
       return { ok: true, objects: buildStructure(), plate_session: modelStructureMutation(affectedBefore) };
     },
+    orc_prepare_model_repair(objectId: number, volumeId: number) {
+      const index = objectMeta.findIndex(object => object.id === objectId);
+      if (!historyTransaction || !volumeMeta[index]?.some(volume => volume.id === volumeId))
+        return { ok: false, error: 'Invalid model repair target' };
+      const outcome = opts.repairOutcome?.(volumeId) ?? 'unchanged';
+      if (outcome === 'failed') return { ok: true, outcome, reason: 'No solid could be built' };
+      if (outcome === 'unchanged') return { ok: true, outcome };
+      const newId = nextVolumeId++;
+      (historyTransaction.repairs ??= new Map()).set(volumeId, newId);
+      return { ok: true, outcome, volumeId: newId, paintingRemoved: false };
+    },
+    orc_apply_model_repairs(input: string) {
+      const ids: number[] = JSON.parse(input);
+      const prepared = historyTransaction?.repairs;
+      if (!ids.length || !prepared || ids.some(id => !prepared.has(id))) return { ok: false, error: 'No prepared repair' };
+      const plates = new Set<string>();
+      volumeMeta.forEach((volumes, i) => volumes.forEach(volume => {
+        if (!ids.includes(volume.id)) return;
+        const newId = prepared.get(volume.id)!;
+        const config = nativeScopedConfig.parts[String(volume.id)];
+        if (config) {
+          nativeScopedConfig.parts[String(newId)] = config;
+          delete nativeScopedConfig.parts[String(volume.id)];
+        }
+        volume.id = newId;
+        plates.add(objectPlateIds[i]);
+      }));
+      prepared.clear();
+      return { ok: true, objects: buildStructure(), plate_session: modelStructureMutation([...plates]) };
+    },
     orc_mesh_boolean(requestJson: string) {
       const request = JSON.parse(requestJson) as MeshBooleanRequest;
       const oi = objectMeta.findIndex(object => object.id === request.objectId);
@@ -4592,6 +4623,8 @@ export function createMockModule(opts: MockModuleOptions = {}): MockModule {
     orc_reorder_objects: { ret: 'number', args: ['number', 'number'] },
     orc_reorder_volumes: { ret: 'number', args: ['number', 'number', 'number'] },
     orc_split_volume_to_parts: { ret: 'number', args: ['number', 'number', 'number'] },
+    orc_prepare_model_repair: { ret: 'number', args: ['number', 'number', 'number'] },
+    orc_apply_model_repairs: { ret: 'number', args: ['string'] },
     orc_mesh_boolean: { ret: 'number', args: ['string'] },
     orc_preview_split_object: { ret: 'number', args: ['number'] },
     orc_split_object_to_objects: { ret: 'number', args: ['number', 'number', 'number'] },

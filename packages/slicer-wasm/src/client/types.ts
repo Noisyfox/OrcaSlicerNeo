@@ -921,6 +921,11 @@ export interface AssemblyTarget {
   instanceIds: number[];
 }
 export type MergeObjectsResult = ModelMutationResult<{ objectId: number; objects: number }>;
+export type PrepareModelRepairResult =
+  | { ok: true; outcome: 'unchanged' }
+  | { ok: true; outcome: 'repaired'; volumeId: number; paintingRemoved: boolean }
+  | { ok: true; outcome: 'failed'; reason: string }
+  | { ok: false; error: string };
 /** Both UI entries operate on one shared object's native, object-local geometry. */
 export type MeshBooleanRequest = {
   entry: 'gizmo';
@@ -1893,9 +1898,9 @@ export interface SlicerClient extends LayerHeightApi, PaintingApi, MeasureApi, S
   takeNativePerformanceProfile?(): Promise<NativePerformanceProfile>;
   /** Existing native history archive/reuse counters for acceptance diagnostics. */
   getNativeHistoryDiagnostics?(): Promise<Record<string, unknown>>;
-  /** Reserve this Worker through Mesh Boolean history/scene publication.
+  /** Reserve this Worker through mesh editing, history/scene publication.
    * Foreign requests fail before postMessage; use only the scoped client. */
-  runMeshBooleanOperation<T>(operation: (owner: SlicerClient) => Promise<T>): Promise<T>;
+  runExclusiveMeshOperation<T>(operation: (owner: SlicerClient) => Promise<T>): Promise<T>;
   runProjectHistoryTransaction<T>(
     label: import('./history').HistoryLabel,
     category: import('./history').HistoryCategory,
@@ -1985,6 +1990,8 @@ export interface SlicerClient extends LayerHeightApi, PaintingApi, MeasureApi, S
   splitObjectToObjects(objectId: number, options: SplitObjectOptions): Promise<SplitObjectResult>;
   /** Assemble objects into one multipart object; returns the new object's stable ID. */
   mergeObjectsToMultipart(targets: AssemblyTarget[], name: string): Promise<MergeObjectsResult>;
+  prepareModelRepair(objectId: number, volumeId: number, keepPainting: boolean): Promise<PrepareModelRepairResult>;
+  applyModelRepairs(volumeIds: number[]): Promise<ReorderStructureResult>;
   meshBoolean(request: MeshBooleanRequest): Promise<MeshBooleanResult>;
   /** Separate selected instances into their own objects; returns the new object IDs. */
   separateInstances(objectId: number, instanceIds: number[]): Promise<SeparateInstancesResult>;

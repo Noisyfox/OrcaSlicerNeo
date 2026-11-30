@@ -85,7 +85,7 @@ test('large wasm64 browser Boolean publishes after growing beyond 4 GiB', async 
   expect((await history(page)).undoEntries.length).toBe(before+1);
   const memory = await page.evaluate(() => (window as any).__orcaE2e.runtimeMemoryForAcceptance());
   expect(memory.wasmLinearMemoryBytes).toBeGreaterThan(4*2**30);
-  await expect(page.getByText('Error: mesh_boolean_busy', { exact: false })).toHaveCount(0);
+  await expect(page.getByText('Error: mesh_operation_busy', { exact: false })).toHaveCount(0);
   const report = JSON.stringify({
     inputTrianglesTotal: 2*input.triangles, output: meshes[0], elapsedThroughPublicationMs, memory,
   }, null, 2);

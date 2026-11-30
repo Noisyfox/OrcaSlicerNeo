@@ -678,7 +678,7 @@ describe('Mesh Boolean exclusive transport ownership', () => {
     let publish!: () => void;
     const publication = new Promise<void>(resolve => { publish = resolve; });
     let scoped!: typeof client;
-    const operation = client.runMeshBooleanOperation(async owner => {
+    const operation = client.runExclusiveMeshOperation(async owner => {
       scoped = owner;
       const result = await owner.getModelStructure();
       await publication;
@@ -693,8 +693,8 @@ describe('Mesh Boolean exclusive transport ownership', () => {
         () => client.setNativeScopedConfig({ scope: 'project' }, 'wall_loops', '3'),
         () => client.meshBoolean({ entry: 'object', objectId: 1, keepPainting: false }),
       ];
-      for (const request of requests) await expect(request()).rejects.toThrow('mesh_boolean_busy');
-      await expect(client.runMeshBooleanOperation(async () => {})).rejects.toThrow('runtime_busy');
+      for (const request of requests) await expect(request()).rejects.toThrow('mesh_operation_busy');
+      await expect(client.runExclusiveMeshOperation(async () => {})).rejects.toThrow('runtime_busy');
       expect(transport.posted).toHaveLength(1);
     };
     await rejectForeign();
@@ -703,7 +703,7 @@ describe('Mesh Boolean exclusive transport ownership', () => {
     await rejectForeign(); // native RPC has finished; scene publication still owns admission
     publish();
     await expect(operation).resolves.toEqual({ ok: true, objects: [] });
-    await expect(scoped.clearModel()).rejects.toThrow('mesh_boolean_scope_closed');
+    await expect(scoped.clearModel()).rejects.toThrow('mesh_operation_scope_closed');
     expect(transport.posted).toHaveLength(1);
     const next = client.getModelStructure();
     const message = transport.posted[1] as Extract<WorkerMessage, { type: 'request' }>;
@@ -716,19 +716,19 @@ describe('Mesh Boolean exclusive transport ownership', () => {
     transport.emit({ type: 'runtime-state', threaded, serialTerminalEpoch: '0' });
     const slice = client.slice({}, () => {});
     let entered = false;
-    await expect(client.runMeshBooleanOperation(async () => { entered = true; })).rejects.toThrow('runtime_busy');
+    await expect(client.runExclusiveMeshOperation(async () => { entered = true; })).rejects.toThrow('runtime_busy');
     expect(entered).toBe(false);
     expect(transport.posted).toHaveLength(1);
     const request = transport.posted[0] as Extract<WorkerMessage, { type: 'request' }>;
     transport.emit({ type: 'response', id: request.id, ok: true, result: {} });
     await slice;
-    await expect(client.runMeshBooleanOperation(async () => 'available')).resolves.toBe('available');
+    await expect(client.runExclusiveMeshOperation(async () => 'available')).resolves.toBe('available');
   });
 
   it('releases on a business exception and propagates fatal retirement without queued work', async () => {
     const transport = new RecordingTransport(), client = createWorkerClient(transport);
-    await expect(client.runMeshBooleanOperation(async () => { throw new Error('invalid operand'); })).rejects.toThrow('invalid operand');
-    const failing = client.runMeshBooleanOperation(owner => owner.getModelStructure());
+    await expect(client.runExclusiveMeshOperation(async () => { throw new Error('invalid operand'); })).rejects.toThrow('invalid operand');
+    const failing = client.runExclusiveMeshOperation(owner => owner.getModelStructure());
     transport.emit({ type: 'fatal', error: 'Worker terminated' });
     await expect(failing).rejects.toThrow('Worker terminated');
     await expect(client.clearModel()).rejects.toThrow('Worker terminated');

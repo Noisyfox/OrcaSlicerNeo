@@ -1,5 +1,6 @@
 import { openRanges, editRanges } from './heightRangeActions';
 import { useProjectStore } from '@/stores/useProjectStore';
+import { fixModel } from './modelRepair';
 import { executeMeshBoolean } from '../viewport/gizmo/meshBoolean/meshBooleanCommand';
 import type { HeightRangeRow, FilamentAssignmentTargetRequest, ModelInstanceStructure, ModelObjectStructure, ModelVolumeStructure, VolumeType } from '@slicer/client';
 import type { ReactNode } from 'react';
@@ -159,6 +160,13 @@ export function ObjectListContextMenu({ target, onClose, onRename, showRename = 
   )) : [];
 
   const items: ReactNode[] = [];
+  if ((target.kind === 'object' && selectedObjectIds.length <= 1) ||
+      (target.kind === 'part' && projection.volumeIds.size <= 1)) {
+    const repair = { objectId: target.object.id, volumeId: target.kind === 'part' ? target.volume.id : undefined };
+    items.push(<MenuItem key="fix-model" label="Fix Model" testid="objectlist-fix-model"
+      disabled={!!sceneInteraction?.gizmo || !!runtime.getRuntimeExecutionState?.().sliceActive}
+      onClick={() => { onClose(); void fixModel(platform, repair, sceneInteraction); }} />);
+  }
   if (target.kind === 'list') {
     if (assembleItem) items.push(assembleItem);
   } else if (target.kind === 'ranges') {

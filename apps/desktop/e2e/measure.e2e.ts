@@ -59,7 +59,7 @@ test('real Electron reconciles Measure selection through object-list structure c
     await page.getByTestId('objectlist-mesh-boolean').click();
     await expect.poll(async () => (await booleanMeshes(page)).length, { timeout: 120_000 }).toBe(1);
     await expect(panel).toBeHidden();
-    await expect(page.getByText('mesh_boolean_busy', { exact: false })).toHaveCount(0);
+    await expect(page.getByText('mesh_operation_busy', { exact: false })).toHaveCount(0);
     await page.getByTestId('history-undo').click();
     await expect.poll(async () => (await booleanMeshes(page)).length, { timeout: 60_000 }).toBe(2);
     await expect(panel).toHaveAttribute('data-phase', 'idle', { timeout: 60_000 });

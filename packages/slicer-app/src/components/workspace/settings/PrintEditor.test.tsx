@@ -887,7 +887,7 @@ it('pauses automatic editor reads during Mesh Boolean publication and refreshes 
     useSettingsStore.setState({ printEditorEntry: useSettingsStore.getState().printEditorEntry + 1 });
   });
   expect(h.read).toHaveBeenCalledTimes(before);
-  expect(container.textContent).not.toContain('mesh_boolean_busy');
+  expect(container.textContent).not.toContain('mesh_operation_busy');
   await act(async () => useMeshBooleanStore.setState({ busy: false }));
   expect(h.read.mock.calls.length).toBeGreaterThan(before);
   expect(container.textContent).not.toContain('Error:');

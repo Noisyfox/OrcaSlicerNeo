@@ -616,6 +616,20 @@ across both slicers, with and without a saved profile.
 The Reset button in desktop Orca's Variable Layer Height tool requires separate
 GUI verification.
 
+### Fix Model
+
+Prepare exposes Fix Model on object and part context menus in the tree and
+viewport. A whole object includes all of its volumes. Closed meshes can also
+be repaired. The Worker runs Orca's `ModelVolume::repair` on temporary copies
+using the application's Keep painting preference. Applying changed parts
+preserves object and instance identity, part order and configuration. Selection
+follows the repaired part's new ID. Changed objects are placed on the bed
+using Orca's normal placement policy and all member plates are refreshed.
+
+One operation produces one Undo step when geometry changes. A healthy mesh
+keeps its original identity, painting, plate revisions and history. The result
+notification reports whether the target changed and whether painting was lost.
+
 ## 10. Mesh Boolean design
 
 **Decision status:** Implemented with bounded native, host, variant and

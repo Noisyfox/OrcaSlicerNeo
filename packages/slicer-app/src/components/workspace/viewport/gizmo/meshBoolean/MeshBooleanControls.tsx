@@ -71,7 +71,7 @@ export function MeshBooleanBounds() {
 
 /** Mounted once at the application root, including while Home/Device is shown. */
 export function MeshBooleanWait() {
-  const busy = useMeshBooleanStore(s => s.busy);
+  const { busy, repairProgress } = useMeshBooleanStore();
   useEffect(() => {
     const block = (event: Event) => {
       if (!useMeshBooleanStore.getState().busy) return;
@@ -84,9 +84,9 @@ export function MeshBooleanWait() {
   }, []);
   return <Dialog open={busy} disablePointerDismissal onOpenChange={() => {}}>
     <DialogContent data-testid="mesh-boolean-wait" className="max-w-sm" aria-busy="true">
-      <DialogTitle>Mesh Boolean</DialogTitle>
-      <div role="progressbar" aria-label="Computing Mesh Boolean" className="flex items-center gap-3">
-        <LoaderCircle className="size-5 animate-spin" aria-hidden="true" /><span>Processing…</span>
+      <DialogTitle>{repairProgress === null ? 'Mesh Boolean' : 'Fix Model'}</DialogTitle>
+      <div role="progressbar" aria-label={repairProgress === null ? 'Computing Mesh Boolean' : 'Repairing model'} className="flex items-center gap-3">
+        <LoaderCircle className="size-5 animate-spin" aria-hidden="true" /><span>{repairProgress ?? 'Processing…'}</span>
       </div>
       <DialogDescription>Applying the result. Please wait.</DialogDescription>
     </DialogContent>
