@@ -3,6 +3,8 @@ import { usePlatform } from '@orca/platform-contract';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { fixModel } from './objectList/modelRepair';
+import { useObjectListStore } from './objectList/useObjectListStore';
 import { Menu, Search } from 'lucide-react';
 import { usePlateListViewStore } from '@/stores/usePlateListViewStore';
 import { usePlateSessionStore } from '@/stores/usePlateSessionStore';
@@ -30,6 +32,7 @@ export function PlateToolbar({ sceneInteraction }: { sceneInteraction: SceneInte
   const platform = usePlatform();
   const plateSession = usePlateSessionStore((state) => state.snapshot);
   const [pending, setPending] = useState(false);
+  const hasObjects = useObjectListStore(state => state.structure.length > 0);
   const paintingPhase = usePaintingPhase();
   const disabled = pending || paintingPhase !== 'closed';
   const { searchOpen, query, toggleSearch, setQuery } = usePlateListViewStore();
@@ -77,6 +80,10 @@ export function PlateToolbar({ sceneInteraction }: { sceneInteraction: SceneInte
       <DropdownMenu>
         <DropdownMenuTrigger render={<Button size="icon-sm" variant="secondary" aria-label="Plate menu" data-testid="plate-menu" />}><Menu /></DropdownMenuTrigger>
         <DropdownMenuContent>
+          <DropdownMenuItem disabled={disabled || !!sceneInteraction.gizmo || !plateSession.instances.some(item => item.member && item.plateId === plateSession.currentPlateId)}
+            data-testid="fix-current-plate" onClick={() => void fixModel(platform, { kind: 'plate', plateId: plateSession.currentPlateId }, sceneInteraction)}>Fix All</DropdownMenuItem>
+          <DropdownMenuItem disabled={disabled || !!sceneInteraction.gizmo || !hasObjects}
+            data-testid="fix-all-plates" onClick={() => void fixModel(platform, { kind: 'all-plates' }, sceneInteraction)}>Fix All Plates</DropdownMenuItem>
           <DropdownMenuItem variant="destructive" onClick={() => void deletePlate()} disabled={disabled || !canDeletePlate(plateSession)} data-testid="delete-plate">Delete current plate</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

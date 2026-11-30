@@ -4,8 +4,8 @@ import type { UserPreferencesRepository } from '@orca/platform-contract';
 /** Global execution state and application preference; operand picks belong to
  * the scene controller and never enter project history or persistence. */
 export const useMeshBooleanStore = create<{
-  busy: boolean; ready: boolean; keepPainting: boolean;
-}>(() => ({ busy: false, ready: false, keepPainting: false }));
+  busy: boolean; repairProgress: string | null; cancelRepair: (() => void) | null; ready: boolean; keepPainting: boolean;
+}>(() => ({ busy: false, repairProgress: null, cancelRepair: null, ready: false, keepPainting: false }));
 
 const loads = new WeakMap<UserPreferencesRepository, Promise<void>>();
 export function loadMeshBooleanPreferences(repository: UserPreferencesRepository): Promise<void> {

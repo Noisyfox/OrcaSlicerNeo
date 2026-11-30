@@ -1,5 +1,6 @@
 import { openRanges, editRanges } from './heightRangeActions';
 import { useProjectStore } from '@/stores/useProjectStore';
+import { fixModel } from './modelRepair';
 import { executeMeshBoolean } from '../viewport/gizmo/meshBoolean/meshBooleanCommand';
 import type { HeightRangeRow, FilamentAssignmentTargetRequest, ModelInstanceStructure, ModelObjectStructure, ModelVolumeStructure, VolumeType } from '@slicer/client';
 import type { ReactNode } from 'react';
@@ -35,6 +36,7 @@ import { FilamentChoiceContent, filamentSlotChoice } from '../FilamentSwatch';
 export type ObjectListCtxTarget =
   | { kind: 'list' }
   | { kind: 'connectors'; object: ModelObjectStructure }
+  | { kind: 'plate'; plateId: string }
   | { kind: 'ranges'; object: ModelObjectStructure; rows: HeightRangeRow[] }
   | { kind: 'object'; object: ModelObjectStructure }
   | { kind: 'part'; object: ModelObjectStructure; volume: ModelVolumeStructure }
@@ -96,7 +98,7 @@ export function ObjectListContextMenu({ target, onClose, onRename, showRename = 
   ) : null;
 
   function changeFilamentItems(target: ObjectListCtxTarget): ReactNode[] {
-    if (!filamentSnapshot || filamentSnapshot.slots.length <= 1 || target.kind === 'list') return [];
+    if (!filamentSnapshot || filamentSnapshot.slots.length <= 1 || target.kind === 'list' || target.kind === 'plate') return [];
     if (target.kind === 'part' && target.volume.type !== 'model_part' && target.volume.type !== 'parameter_modifier') return [];
     const selectedOwners: FilamentAssignmentTargetRequest[] = [
       ...[...projection.objectIds].map((id) => ({ kind: 'object' as const, id })),
@@ -137,6 +139,13 @@ export function ObjectListContextMenu({ target, onClose, onRename, showRename = 
     </ContextMenuSub>];
   }
 
+  if (target.kind === 'plate') return <ContextMenuContent>
+    <MenuItem label="Fix All" testid="objectlist-fix-plate" disabled={!!sceneInteraction?.gizmo || !!runtime.getRuntimeExecutionState?.().sliceActive}
+      onClick={() => { onClose(); void fixModel(platform, { kind: 'plate', plateId: target.plateId }, sceneInteraction); }} />
+    <MenuItem label="Fix All Plates" testid="objectlist-fix-all-plates" disabled={!!sceneInteraction?.gizmo || !!runtime.getRuntimeExecutionState?.().sliceActive}
+      onClick={() => { onClose(); void fixModel(platform, { kind: 'all-plates' }, sceneInteraction); }} />
+  </ContextMenuContent>;
+
   const anchor = target.kind === 'object' || target.kind === 'instance'
     ? addVolumeAnchor(target.object, projection) : null;
   const addItems = anchor !== null && target.kind !== 'list' ? ADD_VOLUME_MENUS.map(({ type, label }) => (
@@ -163,6 +172,15 @@ export function ObjectListContextMenu({ target, onClose, onRename, showRename = 
   if ((target.kind === 'connectors' || (target.kind === 'object' && selectedObjectIds.length <= 1)) && target.object.isCut)
     items.push(<MenuItem key="invalidate-cut" label="Invalidate cut info" testid="objectlist-invalidate-cut"
       onClick={() => act(invalidateCutInfoInList(runtime, target.object.id, sceneInteraction))} />);
+  if (target.kind === 'object' || target.kind === 'part' || target.kind === 'instance') {
+    const owners = assemblyTargets.map(item => item.objectId);
+    const selection = target.kind === 'part'
+      ? { kind: 'parts' as const, ids: projection.volumeIds.has(target.volume.id) ? [...projection.volumeIds] : [target.volume.id] }
+      : { kind: 'objects' as const, ids: owners.includes(target.object.id) ? owners : [target.object.id] };
+    items.push(<MenuItem key="fix-model" label="Fix Model" testid="objectlist-fix-model"
+      disabled={!!sceneInteraction?.gizmo || !!runtime.getRuntimeExecutionState?.().sliceActive}
+      onClick={() => { onClose(); void fixModel(platform, selection, sceneInteraction); }} />);
+  }
   if (target.kind === 'list') {
     if (assembleItem) items.push(assembleItem);
   } else if (target.kind === 'ranges') {

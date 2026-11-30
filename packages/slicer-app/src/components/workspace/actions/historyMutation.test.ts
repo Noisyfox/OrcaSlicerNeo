@@ -417,9 +417,9 @@ describe('exclusive project admission', () => {
       });
       return response.result;
     });
-    await expect(enqueueProjectMutationOperation(foreign)).rejects.toThrow('mesh_boolean_busy');
-    await expect(enqueuePaintingOperation(foreign)).rejects.toThrow('mesh_boolean_busy');
-    await expect(readProjectMutationReservation(foreign)).rejects.toThrow('mesh_boolean_busy');
+    await expect(enqueueProjectMutationOperation(foreign)).rejects.toThrow('mesh_operation_busy');
+    await expect(enqueuePaintingOperation(foreign)).rejects.toThrow('mesh_operation_busy');
+    await expect(readProjectMutationReservation(foreign)).rejects.toThrow('mesh_operation_busy');
     await expect(runExclusiveProjectOperation(foreign)).rejects.toThrow('project_busy');
     expect(foreign).not.toHaveBeenCalled();
     expect(useProjectStore.getState().projectMutationPendingCount).toBeGreaterThan(0);

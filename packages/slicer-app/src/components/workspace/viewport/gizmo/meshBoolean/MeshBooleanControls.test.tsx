@@ -60,3 +60,19 @@ it('closes the Gizmo empty-result warning with the tool while preserving the obj
   expect(useNotificationStore.getState().notifications.find(item => item.id === empty.id)?.dismissed).toBe(true);
   expect(useNotificationStore.getState().notifications.find(item => item.id === object.id)?.dismissed).toBe(false);
 });
+
+it('lets Cancel reach the repair dialog while other project controls remain blocked', async () => {
+  const cancel = vi.fn(), navigate = vi.fn();
+  try {
+    await act(async () => root.render(<><button onClick={navigate}>Home</button><MeshBooleanWait /></>));
+    await act(async () => useMeshBooleanStore.setState({ busy: true, repairProgress: 'Part 2', cancelRepair: cancel }));
+    const button = document.querySelector('[data-testid="cancel-model-repair"]') as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    await act(async () => button.click());
+    expect(cancel).toHaveBeenCalledOnce();
+    await act(async () => container.querySelector('button')!.click());
+    expect(navigate).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => useMeshBooleanStore.setState({ busy: false, repairProgress: null, cancelRepair: null }));
+  }
+});

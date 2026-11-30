@@ -189,7 +189,7 @@ export async function meshBooleanJourney(page: Page, addCube: () => Promise<void
   expect(new Set(combined.map(mesh => mesh.volumeId)).size).toBe(1);
   combined.forEach(mesh => expect(mesh.volume).toBeCloseTo(12718.75, 0));
   await expect(panel).toBeHidden();
-  await expect(page.getByText('Error: mesh_boolean_busy', { exact: false })).toHaveCount(0);
+  await expect(page.getByText('Error: mesh_operation_busy', { exact: false })).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('mesh-boolean-result.png') });
   // Preview starts a real slice and subsequent background result reads. Check
   // its tool-closing behavior after the Boolean success path; conflicting
