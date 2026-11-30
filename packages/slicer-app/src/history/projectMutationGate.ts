@@ -25,7 +25,7 @@ const operationQueue: QueuedOperation[] = [];
 /** One FIFO shared by project history and filament mutations. */
 export function enqueueProjectMutationOperation<T>(operation: () => Promise<T>, admission?: ProjectMutationAdmission): Promise<T> {
   if (exclusiveAdmission) {
-    if (admission !== exclusiveAdmission) return Promise.reject(new Error('mesh_boolean_busy'));
+    if (admission !== exclusiveAdmission) return Promise.reject(new Error('mesh_operation_busy'));
     return enqueueOperation(operation);
   }
   return coordinatePaintingProjectOperation(operation, enqueuePaintingOperation);
@@ -34,7 +34,7 @@ export function enqueueProjectMutationOperation<T>(operation: () => Promise<T>, 
 /** Painting already owns admission and its own lane; it joins the same FIFO
  * without recursively requesting project-command admission. */
 export function enqueuePaintingOperation<T>(operation: () => Promise<T>): Promise<T> {
-  if (exclusiveAdmission) return Promise.reject(new Error('mesh_boolean_busy'));
+  if (exclusiveAdmission) return Promise.reject(new Error('mesh_operation_busy'));
   if (useArrangementStore.getState().active) return Promise.reject(new Error('arrangement_busy'));
   return enqueueOperation(operation);
 }
@@ -42,15 +42,15 @@ export function enqueuePaintingOperation<T>(operation: () => Promise<T>): Promis
 /** Read-only reservations preserve publication ordering without edit admission,
  * a mutation lease, or changing the active painting session. */
 export function enqueueProjectReadOperation<T>(operation: () => Promise<T>): Promise<T> {
-  if (exclusiveAdmission) return Promise.reject(new Error('mesh_boolean_busy'));
+  if (exclusiveAdmission) return Promise.reject(new Error('mesh_operation_busy'));
   return enqueueOperation(operation);
 }
 
-/** Reserve an idle lane immediately; never queue a Boolean behind another edit. */
+/** Reserve an idle lane immediately; never queue a mesh operation behind another edit. */
 export async function runExclusiveProjectOperation<T>(operation: (admission: ProjectMutationAdmission) => Promise<T>): Promise<T> {
   if (exclusiveAdmission || operationBusy || operationQueue.length || useArrangementStore.getState().active ||
       useProjectStore.getState().projectMutationPendingCount) throw new Error('project_busy');
-  const admission = Object.freeze({ token: Symbol('mesh-boolean') });
+  const admission = Object.freeze({ token: Symbol('mesh-operation') });
   exclusiveAdmission = admission;
   const lease = acquireProjectMutationLease();
   try { return await operation(admission); }

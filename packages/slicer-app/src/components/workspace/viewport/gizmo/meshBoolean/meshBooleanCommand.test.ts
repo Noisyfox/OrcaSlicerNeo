@@ -55,8 +55,8 @@ it('publishes committed structure/selection before releasing the wait, rejecting
   await vi.waitFor(() => expect(runtime.getModelScenePatch).toHaveBeenCalled());
   expect(useMeshBooleanStore.getState().busy).toBe(true);
   const foreign = vi.fn(async () => {});
-  await expect(enqueueProjectMutationOperation(foreign)).rejects.toThrow('mesh_boolean_busy');
-  expect(await executeMeshBoolean(platform, request, scene)).toEqual({ ok: false, error: 'mesh_boolean_busy' });
+  await expect(enqueueProjectMutationOperation(foreign)).rejects.toThrow('mesh_operation_busy');
+  expect(await executeMeshBoolean(platform, request, scene)).toEqual({ ok: false, error: 'mesh_operation_busy' });
   expect(onSelection).not.toHaveBeenCalled();
   release(); const result = await task;
   unsubscribe(); await expect(resumedRead).resolves.toBe('editor resumed');

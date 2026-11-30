@@ -156,6 +156,10 @@ json model_structure_json_filtered(const std::set<std::size_t>* object_ids) {
             const auto& volume = object->volumes[vi];
             volumes.push_back(json{{"id", volume->id().id}, {"index", vi}, {"name", volume->name},
                 {"type", volume_type_string(volume->type())}, {"isSplittable", volume->is_splittable()}});
+            const auto& stats = volume->mesh().stats();
+            if (!stats.manifold() || stats.repaired())
+                volumes.back()["meshWarning"] = {{"openEdges", stats.open_edges},
+                                                 {"repairedErrors", volume->get_repaired_errors_count()}};
         }
         json instances = json::array();
         for (size_t ii = 0; ii < object->instances.size(); ++ii) {

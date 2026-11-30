@@ -38,6 +38,8 @@
 
 namespace Slic3r::Neo::Bridge {
 
+struct ModelRepairDraft;
+
 struct BridgeState {
 #ifdef ORCA_WASM_THREADING
     // Match the pre-created Emscripten pthread pool at runtime. This avoids a
@@ -94,6 +96,7 @@ struct BridgeState {
         // target the model revision that transaction captured.  This prevents
         // a delayed renderer gesture from mutating a newly restored branch.
         std::uint64_t base_history_revision { 0 };
+        std::shared_ptr<ModelRepairDraft> model_repair;
         // Scoped configuration targets touched by this transaction.  The
         // commit response turns these identities into complete map
         // replacements at the committed revision.

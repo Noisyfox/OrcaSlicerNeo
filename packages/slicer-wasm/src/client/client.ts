@@ -40,7 +40,7 @@ import type {
   ExportProjectRequest, ExportProjectResult, RgbaThumbnail, CancelResult, ModelObjectBuffer, DeleteObjectsResult,
   DeleteVolumesResult, CloneObjectsResult, ReorderStructureResult,
   AddVolumeRequest, AddVolumeResult, ModelStructureResult, ModelObjectStructure, MutationResult, SplitVolumeResult, SplitObjectResult,
-  AssemblyTarget, MergeObjectsResult, MeshBooleanRequest, MeshBooleanResult, SeparateInstancesResult, AddInstanceResult, RemoveInstanceResult, VolumeType,
+  AssemblyTarget, MergeObjectsResult, PrepareModelRepairResult, MeshBooleanRequest, MeshBooleanResult, SeparateInstancesResult, AddInstanceResult, RemoveInstanceResult, VolumeType,
   ClientToolpath, ToolpathFeature, ModelTransform,
   ReadLogResult, PreviewMetadata, PreviewToolpathMetrics,
   PreviewAnalysis, PreviewMetricKey,
@@ -1693,7 +1693,8 @@ function modelStructure(value: unknown): boolean {
     typeof object.printable === 'boolean' && typeof object.autoDrop === 'boolean' && typeof object.isCut === 'boolean' && Array.isArray(object.volumes) && object.volumes.every(volume =>
       isRecord(volume) && modelCounts(volume, 'id', 'index') && volume.id !== 0 && typeof volume.name === 'string' &&
       ['model_part', 'negative_volume', 'parameter_modifier', 'support_blocker', 'support_enforcer'].includes(volume.type as string) &&
-      typeof volume.isSplittable === 'boolean') &&
+      typeof volume.isSplittable === 'boolean' &&
+      (volume.meshWarning === undefined || (isRecord(volume.meshWarning) && modelCounts(volume.meshWarning, 'openEdges', 'repairedErrors')))) &&
     Array.isArray(object.instances) && object.instanceCount === object.instances.length && object.instances.every(instance =>
       isRecord(instance) && modelCounts(instance, 'id', 'index') && instance.id !== 0 && typeof instance.printable === 'boolean'));
 }
@@ -2623,7 +2624,7 @@ export function createClient(
       const m = await module();
       return normalizeNativePerformanceProfile(callJson(m, 'orc_take_performance_profile', [], []));
     },
-    async runMeshBooleanOperation(operation) {
+    async runExclusiveMeshOperation(operation) {
       if (this.getRuntimeExecutionState().sliceActive) throw new Error('slice_busy');
       return operation(this);
     },
@@ -3301,6 +3302,24 @@ export function createClient(
       const m = await module();
       return normalizeStructuralResult<MergeObjectsResult>(callJson(m, 'orc_merge_objects_to_multipart', ['string', 'string'],
                       [JSON.stringify(targets), name]), value => modelCounts(value, 'objectId', 'objects') && value.objectId !== 0);
+    },
+
+    async prepareModelRepair(objectId, volumeId, keepPainting): Promise<PrepareModelRepairResult> {
+      const raw = callJson(await module(), 'orc_prepare_model_repair', ['number', 'number', 'number'],
+        [objectId, volumeId, keepPainting ? 1 : 0]);
+      if (isRecord(raw) && raw.ok === true) {
+        if (raw.outcome === 'unchanged') return { ok: true, outcome: 'unchanged' };
+        if (raw.outcome === 'failed' && typeof raw.reason === 'string') return { ok: true, outcome: 'failed', reason: raw.reason };
+        if (raw.outcome === 'repaired' && typeof raw.volumeId === 'number' && modelIds([raw.volumeId]) &&
+            typeof raw.paintingRemoved === 'boolean')
+          return { ok: true, outcome: 'repaired', volumeId: raw.volumeId, paintingRemoved: raw.paintingRemoved };
+      }
+      return { ok: false, error: isRecord(raw) && typeof raw.error === 'string' ? raw.error : 'Invalid model repair response' };
+    },
+
+    async applyModelRepairs(volumeIds) {
+      return normalizeStructuralResult<ReorderStructureResult>(callJson(await module(), 'orc_apply_model_repairs',
+        ['string'], [JSON.stringify(volumeIds)]), value => modelStructure(value.objects));
     },
 
     async meshBoolean(request: MeshBooleanRequest): Promise<MeshBooleanResult> {

@@ -49,6 +49,7 @@ export interface WorkerTransport {
   onMessage(fn: (msg: WorkerMessage) => void): void;
 }
 
+const exclusiveMeshCommands = new Set(['meshBoolean', 'prepareModelRepair', 'applyModelRepairs']);
 const historyMutationOperations = new Set([
   'selectFilamentSlotPreset', 'setFilamentSlotColour', 'addFilamentSlot', 'editMixedFilament',
   'deleteFilamentSlot', 'mergeFilamentSlots', 'assignFilament',
@@ -82,7 +83,7 @@ const restrictedWhileSerialSlicing = new Set([
   'prepareMaterialImport', 'getDeviceFilamentOptions', 'getDeviceMaterialCatalogue', 'matchFilamentPresets', 'getPrinterDeviceMatch', 'loadProject', 'importProjectGeometry', 'addShape', 'addVolume', 'clearModel',
   'setInstanceOffset', 'setModelTransform', 'setModelTransforms', 'deleteObjects',
   'deleteVolumes', 'cloneObjects', 'reorderObjects', 'reorderVolumes',
-  'splitVolumeToParts', 'previewSplitObject', 'splitObjectToObjects', 'mergeObjectsToMultipart', 'meshBoolean',
+  'splitVolumeToParts', 'previewSplitObject', 'splitObjectToObjects', 'mergeObjectsToMultipart', ...exclusiveMeshCommands,
   'separateInstances', 'addInstance', 'removeInstance', 'renameObject',
   'renameVolume', 'setVolumeType', 'editHeightRanges', 'editLayerHeight',
   ...layerHeightReads, 'finishLayerHeightStroke', 'setObjectPrintable', 'setObjectsAutoDrop', 'setInstancePrintable',
@@ -177,7 +178,7 @@ export function startWorker(
   // the active writer and is popped only after its commit/abort.
   const activeTransactionIds: string[] = [];
   let transactionStarting = false;
-  let meshBooleanActive = false;
+  let meshOperationActive = false;
   // Short command gate, acquired before any async hook/module initialization.
   // It rejects overlap; it never queues work or spans an editing session.
   let historyTransitionInFlight = false;
@@ -196,15 +197,15 @@ export function startWorker(
     let ownsTransition = false;
     let ownsTransactionStart = false;
     let ownsArrangement = false;
-    let ownsMeshBoolean = false;
+    let ownsMeshOperation = false;
     let ownsCatalogueOpen = false;
     let ownsPresetWrite = false;
     try {
-      if (meshBooleanActive && restrictedWhileSerialSlicing.has(op)) throw new Error('mesh_boolean_busy');
-      if (op === 'meshBoolean') {
+      if (meshOperationActive && restrictedWhileSerialSlicing.has(op)) throw new Error('mesh_operation_busy');
+      if (exclusiveMeshCommands.has(op)) {
         if (arrangementActive || client.getRuntimeExecutionState().sliceActive) throw new Error('runtime_busy');
-        meshBooleanActive = true;
-        ownsMeshBoolean = true;
+        meshOperationActive = true;
+        ownsMeshOperation = true;
       }
       if (presetWriteActive) throw new Error('user preset write is in progress');
       if (op === 'mutateUserPreset') {
@@ -307,7 +308,7 @@ export function startWorker(
       if (ownsPresetWrite) presetWriteActive = false;
       if (ownsCatalogueOpen) catalogueOpening = false;
       if (ownsArrangement) arrangementActive = false;
-      if (ownsMeshBoolean) meshBooleanActive = false;
+      if (ownsMeshOperation) meshOperationActive = false;
       if (ownsTransition) historyTransitionInFlight = false;
     }
   });
@@ -325,7 +326,7 @@ export function createWorkerClient(transport: WorkerTransport): SlicerClient {
   const progressListeners = new Set<(pct: number, text: string) => void>();
   const arrangementListeners = new Set<(pct: number, text: string) => void>();
   let arrangementActive = false;
-  let meshBooleanScope: object | null = null;
+  let meshOperationScope: object | null = null;
   let catalogueOpening = false;
   const projectClosedListeners = new Set<ProjectClosedCallback>();
   let runtimeThreaded: boolean | undefined;
@@ -416,9 +417,9 @@ export function createWorkerClient(transport: WorkerTransport): SlicerClient {
   });
 
   function call(op: string, args: unknown[], onDiagnostics?: (event: SliceDiagnosticEvent) => void, owner?: object): Promise<unknown> {
-    if (owner && owner !== meshBooleanScope) return Promise.reject(new Error('mesh_boolean_scope_closed'));
-    if (meshBooleanScope && owner !== meshBooleanScope) return Promise.reject(new Error('mesh_boolean_busy'));
-    if (op === 'meshBoolean' && !owner) return Promise.reject(new Error('Mesh Boolean requires an exclusive operation'));
+    if (owner && owner !== meshOperationScope) return Promise.reject(new Error('mesh_operation_scope_closed'));
+    if (meshOperationScope && owner !== meshOperationScope) return Promise.reject(new Error('mesh_operation_busy'));
+    if (exclusiveMeshCommands.has(op) && !owner) return Promise.reject(new Error('Mesh editing requires an exclusive operation'));
     if (fatalError) return Promise.reject(fatalError);
     if (setupWizardOperations.has(op) && catalogueOpening)
       return Promise.reject(new Error('setup_catalogue_loading'));
@@ -468,15 +469,15 @@ export function createWorkerClient(transport: WorkerTransport): SlicerClient {
     return new Proxy({} as SlicerClient, {
     get(_target, prop) {
       if (typeof prop !== 'string' || prop === 'then') return undefined;
-      if (prop === 'runMeshBooleanOperation') {
+      if (prop === 'runExclusiveMeshOperation') {
         return async <T>(operation: (client: SlicerClient) => Promise<T>): Promise<T> => {
           if (fatalError) throw fatalError;
-          if (meshBooleanScope || pending.size || arrangementActive || catalogueOpening || activeSliceRequests)
+          if (meshOperationScope || pending.size || arrangementActive || catalogueOpening || activeSliceRequests)
             throw new Error('runtime_busy');
           const token = {};
-          meshBooleanScope = token;
+          meshOperationScope = token;
           try { return await operation(scopedClient(token)); }
-          finally { meshBooleanScope = null; }
+          finally { meshOperationScope = null; }
         };
       }
       if (prop === 'getHistoryDiagnostics') {

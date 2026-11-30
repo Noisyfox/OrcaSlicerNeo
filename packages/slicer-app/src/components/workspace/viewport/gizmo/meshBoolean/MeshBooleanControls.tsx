@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { LoaderCircle, X } from 'lucide-react';
 import * as THREE from 'three';
 import { usePlatform } from '@orca/platform-contract';
@@ -71,10 +71,15 @@ export function MeshBooleanBounds() {
 
 /** Mounted once at the application root, including while Home/Device is shown. */
 export function MeshBooleanWait() {
-  const busy = useMeshBooleanStore(s => s.busy);
+  const { busy, repairProgress, cancelRepair } = useMeshBooleanStore();
+  const cancelButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const block = (event: Event) => {
-      if (!useMeshBooleanStore.getState().busy) return;
+      const operation = useMeshBooleanStore.getState();
+      if (!operation.busy) return;
+      if (operation.cancelRepair && event instanceof KeyboardEvent && event.type === 'keydown' && event.key === 'Escape')
+        operation.cancelRepair();
+      else if (event.target instanceof Node && cancelButton.current?.contains(event.target)) return;
       if (event.cancelable) event.preventDefault();
       event.stopImmediatePropagation();
     };
@@ -83,12 +88,14 @@ export function MeshBooleanWait() {
     return () => { for (const event of events) window.removeEventListener(event, block, true); };
   }, []);
   return <Dialog open={busy} disablePointerDismissal onOpenChange={() => {}}>
-    <DialogContent data-testid="mesh-boolean-wait" className="max-w-sm" aria-busy="true">
-      <DialogTitle>Mesh Boolean</DialogTitle>
-      <div role="progressbar" aria-label="Computing Mesh Boolean" className="flex items-center gap-3">
-        <LoaderCircle className="size-5 animate-spin" aria-hidden="true" /><span>Processing…</span>
+    <DialogContent initialFocus={repairProgress === null ? undefined : cancelButton} data-testid={repairProgress === null ? "mesh-boolean-wait" : "model-repair-wait"} className="max-w-sm" aria-busy="true">
+      <DialogTitle>{repairProgress === null ? 'Mesh Boolean' : 'Fix Model'}</DialogTitle>
+      <div role="progressbar" aria-label={repairProgress === null ? 'Computing Mesh Boolean' : 'Repairing model'} className="flex items-center gap-3">
+        <LoaderCircle className="size-5 animate-spin" aria-hidden="true" /><span>{repairProgress ?? 'Processing…'}</span>
       </div>
-      <DialogDescription>Applying the result. Please wait.</DialogDescription>
+      <DialogDescription>{repairProgress === null ? 'Applying the result. Please wait.' : 'Repairing model geometry.'}</DialogDescription>
+      {repairProgress !== null && <Button ref={cancelButton} variant="outline" disabled={!cancelRepair}
+        data-testid="cancel-model-repair" onClick={() => cancelRepair?.()}>Cancel</Button>}
     </DialogContent>
   </Dialog>;
 }
