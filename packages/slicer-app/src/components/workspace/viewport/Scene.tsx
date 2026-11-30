@@ -9,6 +9,7 @@ import type { LoadedObject } from './useModelLoader';
 import { modelGenerationForVolumes } from './useModelLoader';
 import { BedPlate } from './BedPlate';
 import { useBedModel, useBedTexture } from './useBedResources';
+import { SelectionOutlineDepthProvider } from './SelectionOutlineDepth';
 import { GLVolumeMesh } from './ModelMesh';
 import type { ToolpathGeometry } from './useSliceResult';
 import { ToolpathLines } from './ToolpathLines';
@@ -47,7 +48,9 @@ export function Scene({ activeTab, controller, wipeTowerVolumes, glVolumes, tool
     <SceneInteractionProvider controller={controller}>
       {__ORCA_E2E__ && <PaintingVisualProbe />}
       {__ORCA_E2E__ && <InstanceIsolationProbe sceneInteraction={controller} glVolumes={glVolumes} />}
-      <SceneContents activeTab={activeTab} controller={controller} wipeTowerVolumes={wipeTowerVolumes} glVolumes={glVolumes} toolpath={toolpath} plateSession={plateSession} structure={structure} onEmptyBedClick={onEmptyBedClick} />
+      <SelectionOutlineDepthProvider>
+        <SceneContents activeTab={activeTab} controller={controller} wipeTowerVolumes={wipeTowerVolumes} glVolumes={glVolumes} toolpath={toolpath} plateSession={plateSession} structure={structure} onEmptyBedClick={onEmptyBedClick} />
+      </SelectionOutlineDepthProvider>
     </SceneInteractionProvider>
   );
 }

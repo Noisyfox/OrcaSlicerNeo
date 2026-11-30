@@ -1,3 +1,4 @@
+import { benchyCutOutlineJourney } from './cut-benchy-outline';
 import { cutObjectListJourney } from './cut-object-list';
 import { cutConnectorTypeChangesJourney, cutConnectorVisibilityJourney } from './cut-connector-visibility';
 import { cutConnectorSelectionJourney, cutGrooveGestureJourney, cutPlacementJourney, cutRotationScaleJourney, cutSnapJourney } from './cut-parity-journey';
@@ -101,4 +102,14 @@ test('cut object list groups connectors and invalidates the complete cut family 
 
 test('placed connector changes shape for all six type transitions', async ({}, info) => {
   await runCutJourney(info, cutConnectorTypeChangesJourney);
+});
+
+test('reassigned Benchy roof leaves no selection outline across the cabin walls', async ({}, info) => {
+  const env = { ...process.env, ORCA_E2E: '1', ORCA_E2E_MODEL: resolve(__dirname,
+    '../../../packages/slicer-wasm/cpp/resources/handy_models/3DBenchy.drc'),
+    ORCA_E2E_PREFERENCES: info.outputPath('preferences.json') } as Record<string, string>;
+  delete env.ELECTRON_RUN_AS_NODE;
+  const app = await _electron.launch({ args: ['.'], cwd: resolve(__dirname, '..'), env });
+  try { await benchyCutOutlineJourney(await app.firstWindow(), info); }
+  finally { await app.close(); }
 });
