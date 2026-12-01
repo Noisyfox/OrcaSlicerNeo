@@ -1077,7 +1077,8 @@ The geometry and host fixtures for these checks cover the following cases.
 Viewport and Object List menus use shared shadcn Context Menu primitives.
 Right-drag beyond 4 CSS pixels pans and suppresses context menus. Right-button
 clicks open only after release, whether the host sends `contextmenu` on press
-or release; cancelled gestures never open a menu. A body click selects the
+or release. Viewport tools can claim a completed right click before the menu
+opens. Drags and cancellations bypass these handlers. An unclaimed body click selects the
 appropriate target and opens its object/part menu; empty space opens
 model-import/primitive commands. The native host menu
 is suppressed outside editable controls and the shared menu surface.

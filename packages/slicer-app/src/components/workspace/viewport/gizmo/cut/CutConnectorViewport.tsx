@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
+import { onViewportRightClick } from '../../viewportRightClick';
 import { normalizeRect } from '../../boxSelectionMath';
 import { BufferAttribute, BufferGeometry, DoubleSide, Group, Plane, Raycaster, Vector2, Vector3 } from 'three';
 import { normalOf, quaternionOf, type CutSession } from './CutSession';
@@ -26,11 +27,18 @@ export function CutConnectorViewport({ cut, section, snapPositions }: { cut: Cut
       const local = p.clone().sub(new Vector3(...cut.previewDraft.center)).applyQuaternion(quaternionOf(cut.previewDraft).invert());
       return cutSectionContains(contours.current, local.x, local.y);
     }
-    cut.connectorAt = (clientX, clientY) => {
-      point({ clientX, clientY });
+    const connectorAt = () => {
       const hit = group.current && picker.intersectObject(group.current)[0];
       return hit?.object.userData.connector ?? null;
     };
+    const removeRightClick = onViewportRightClick(canvas, event => {
+      if (!cut.editor || event.shiftKey) return false;
+      point(event);
+      const hit = connectorAt();
+      if (hit === null) return false;
+      cut.removeConnectors(false, hit);
+      return true;
+    });
     let selecting: { id: number; x: number; y: number; hit: number | null; mode: 'add' | 'remove' } | null = null;
     const endSelection = () => {
       if (!selecting) return;
@@ -41,7 +49,7 @@ export function CutConnectorViewport({ cut, section, snapPositions }: { cut: Cut
     const down = (e: PointerEvent) => {
       if (e.button !== 0 || !e.isPrimary || e.ctrlKey || e.metaKey || selecting || press) return;
       const p = point(e);
-      const index = cut.connectorAt!(e.clientX, e.clientY);
+      const index = connectorAt();
       if (e.shiftKey || e.altKey) {
         const rect = canvas.getBoundingClientRect();
         selecting = { id: e.pointerId, x: e.clientX-rect.left, y: e.clientY-rect.top, hit: index, mode: e.shiftKey ? 'add' : 'remove' };
@@ -116,7 +124,7 @@ export function CutConnectorViewport({ cut, section, snapPositions }: { cut: Cut
     canvas.addEventListener('pointerleave',leave);
     window.addEventListener('blur',blur);
     return () => {
-      cut.connectorAt = null; blur(); canvas.removeEventListener('pointerdown',down,true); canvas.removeEventListener('pointermove',move,true);
+      removeRightClick(); blur(); canvas.removeEventListener('pointerdown',down,true); canvas.removeEventListener('pointermove',move,true);
       canvas.removeEventListener('pointerup',up,true); canvas.removeEventListener('pointercancel',cancel,true);
       canvas.removeEventListener('lostpointercapture',cancel);
       canvas.removeEventListener('pointerleave',leave);

@@ -1,9 +1,11 @@
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BufferGeometry, BufferAttribute, DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { acceleratedRaycast } from 'three-mesh-bvh';
 import { usePlatform } from '@orca/platform-contract';
 import type { CutPiecesResult } from '@slicer/client';
+import { onViewportRightClick } from '../../viewportRightClick';
+import { pickTopmostModelVolume } from '../../viewportPicking';
 import { attachBoundsTree, disposeBVHGeometry, type BVHBufferGeometry } from '../../GLVolume';
 import { normalOf, type CutSession } from './CutSession';
 
@@ -27,6 +29,7 @@ export function buildPieceMeshes(result: Extract<CutPiecesResult, { ok: true }>,
 
 export function CutPieceViewport({ cut }: { cut: CutSession }) {
   const { runtime } = usePlatform();
+  const getScene = useThree(state => state.get);
   const target = cut.target!, draft = cut.draft!, revision = cut.revision;
   const group = draft.grouping;
   const center = group?.center ?? draft.center, rotation = group?.rotation ?? draft.rotation;
@@ -60,8 +63,16 @@ export function CutPieceViewport({ cut }: { cut: CutSession }) {
       return pending;
     };
     loader.current = load;
-    cut.pickPiece = ray => {
-      if (cut.draft?.asParts || cut.busy) return;
+    const canvas = getScene().gl.domElement;
+    const removeRightClick = onViewportRightClick(canvas, event => {
+      if (!cut.target || cut.editor || cut.draft?.groove || cut.draft?.asParts ||
+          event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return false;
+      const state = getScene();
+      const rect = canvas.getBoundingClientRect();
+      const volume = pickTopmostModelVolume(state, { x: event.clientX - rect.left, y: event.clientY - rect.top });
+      if (volume?.buffer.instanceId !== cut.target.instanceId) return false;
+      if (cut.busy) return true;
+      const ray = state.raycaster.ray.clone();
       void load().then(parts => {
         if (!active) return;
         const picker = new Raycaster(ray.origin, ray.direction);
@@ -69,13 +80,14 @@ export function CutPieceViewport({ cut }: { cut: CutSession }) {
         const hit = picker.intersectObjects(parts, false)[0];
         if (hit) cut.togglePiece(source, hit.object.userData.piece.id);
       });
-    };
+      return true;
+    });
     return () => {
-      active = false; cut.pickPiece = null; loader.current = null;
+      active = false; removeRightClick(); loader.current = null;
       if (pending) void runtime.releaseCutPieces().catch(() => {});
       for (const mesh of owned) { disposeBVHGeometry(mesh.geometry as BVHBufferGeometry); mesh.material.dispose(); }
     };
-  }, [source, runtime, revision, cut]);
+  }, [source, runtime, revision, cut, getScene]);
   useEffect(() => { if (assigned) void loader.current?.(); }, [assigned, source, revision]);
   if (!assigned) return null;
   return <>{meshes.map(mesh => {

@@ -1,4 +1,4 @@
-import { Box3, Matrix3, Matrix4, Quaternion, Ray, Vector3 } from 'three';
+import { Box3, Matrix3, Matrix4, Quaternion, Vector3 } from 'three';
 import { checkpoint, CutEditHistory, type CutCheckpoint, type CutEdit } from './CutEditHistory';
 import type { HistoryNavigationDirection } from '@/history/historyNavigation';
 import { create } from 'zustand';
@@ -108,7 +108,6 @@ export class CutSession {
   setGrooveReply(key: string, error?: string) {
     if (key === this.grooveKey) { this.grooveReply = { key, error }; this.emit(); }
   }
-  connectorAt: ((x: number, y: number) => number | null) | null = null;
   selectionRect: BoxRect | null = null;
   setSelectionRect(rect: BoxRect | null) { this.selectionRect = rect; this.emit(); }
   private connectorVisit: ConnectorVisit | null = null;
@@ -232,7 +231,6 @@ export class CutSession {
     if (confirm) this.update({ rotation, snapProfile, connectors: items.length ? items : undefined }, 'Confirm connectors');
     this.notify();
   }
-  pickPiece: ((ray: Ray) => void) | null = null;
   togglePiece(pose: CutPose, id: number) {
     const draft = this.draft;
     if (!draft || draft.asParts || draft.groove || !sameCutPlane(draft, pose)) return;

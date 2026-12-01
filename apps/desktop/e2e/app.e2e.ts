@@ -2349,6 +2349,13 @@ for (const contextTiming of ['press', 'release'] as const) {
         return { position: state.position, target: state.target };
       });
       await expect.poll(readCamera).toBeTruthy();
+      // A tool claims the next completed click. A pan must leave it pending.
+      await canvas.evaluate(element => {
+        element.addEventListener('orca-viewport-right-click', event => {
+          element.dataset.toolReceivedClick = 'yes';
+          event.preventDefault();
+        }, { once: true });
+      });
       const before = await readCamera();
       await page.mouse.move(point.x, point.y);
       await page.mouse.down({ button: 'right' });
@@ -2361,6 +2368,15 @@ for (const contextTiming of ['press', 'release'] as const) {
       await expect(page.getByTestId('ctx-menu')).toBeHidden();
       await expect(page.locator('[data-testid="objectlist-ctx-menu"][data-open]')).toHaveCount(0);
       await expect.poll(readCamera).not.toEqual(before);
+
+      expect(await canvas.getAttribute('data-tool-received-click')).toBeNull();
+      await page.mouse.move(point.x, point.y);
+      await page.mouse.down({ button: 'right' });
+      if (contextTiming === 'press') await dispatchContextMenu();
+      await page.mouse.up({ button: 'right' });
+      if (contextTiming === 'release') await dispatchContextMenu();
+      await expect(canvas).toHaveAttribute('data-tool-received-click', 'yes');
+      await expect(page.getByTestId('ctx-menu')).toBeHidden();
 
       // A plain click still opens after release.
       await page.mouse.move(point.x, point.y);
