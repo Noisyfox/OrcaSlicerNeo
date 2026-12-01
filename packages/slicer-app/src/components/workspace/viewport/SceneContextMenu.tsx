@@ -45,6 +45,7 @@ import { ObjectListContextMenu, type ObjectListCtxTarget } from '../objectList/O
 import { useObjectListStore } from '../objectList/useObjectListStore';
 import { pickTopmostModelVolume, topmostPrimeTowerHit } from './viewportPicking';
 import type { SceneInteractionController } from './SceneInteractionController';
+import { dispatchViewportRightClick } from './viewportRightClick';
 import { PRIMITIVE_ICONS } from '../primitiveIcons';
 
 const RIGHT_DRAG_THRESHOLD_PX = 4;
@@ -67,6 +68,7 @@ export function SceneContextMenu({ sceneInteraction, sceneStateRef, onModelAdded
     startY: number;
     dragged: boolean;
     released: boolean;
+    handled: boolean;
     contextMenu: MouseEvent | null;
   } | null>(null);
 
@@ -142,6 +144,7 @@ export function SceneContextMenu({ sceneInteraction, sceneStateRef, onModelAdded
       startY: event.clientY,
       dragged: false,
       released: false,
+      handled: false,
       contextMenu: null,
     };
   }, []);
@@ -158,7 +161,7 @@ export function SceneContextMenu({ sceneInteraction, sceneStateRef, onModelAdded
 
   const handleContextMenuCapture = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
     const gesture = rightGestureRef.current;
-    if (gesture && (!gesture.released || gesture.dragged)) {
+    if (gesture && (!gesture.released || gesture.dragged || gesture.handled)) {
       // Some hosts send contextmenu on press, others after release. Keep the
       // gesture alive and suppress both the native menu and Base UI opening.
       event.preventDefault();
@@ -171,14 +174,16 @@ export function SceneContextMenu({ sceneInteraction, sceneStateRef, onModelAdded
 
   const handlePointerUpCapture = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const gesture = rightGestureRef.current;
-    if (!gesture || gesture.pointerId !== event.pointerId || event.button !== 2) return;
+    if (!gesture || gesture.released || gesture.pointerId !== event.pointerId || event.button !== 2) return;
     const dx = event.clientX - gesture.startX;
     const dy = event.clientY - gesture.startY;
     gesture.dragged ||= dx * dx + dy * dy > RIGHT_DRAG_THRESHOLD_PX * RIGHT_DRAG_THRESHOLD_PX;
     gesture.released = true;
+    const canvas = sceneStateRef.current?.gl.domElement;
+    gesture.handled = !gesture.dragged && !!canvas && dispatchViewportRightClick(canvas, event.nativeEvent);
     const pending = gesture.contextMenu;
     gesture.contextMenu = null;
-    if (!pending || gesture.dragged) return;
+    if (!pending || gesture.dragged || gesture.handled) return;
     // Replay only a completed click through the trigger, retaining its native
     // anchoring behavior. Finish pointerup propagation before opening the menu.
     queueMicrotask(() => {
@@ -193,7 +198,7 @@ export function SceneContextMenu({ sceneInteraction, sceneStateRef, onModelAdded
         altKey: pending.altKey, metaKey: pending.metaKey,
       }));
     });
-  }, []);
+  }, [sceneStateRef]);
 
   const handlePointerCancelCapture = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const gesture = rightGestureRef.current;

@@ -1,7 +1,7 @@
 import type { HeightRangeBounds, HeightRangeRow } from '@slicer/client';
 import { create } from 'zustand';
 import type { ModelObjectStructure } from '@slicer/client';
-import { EMPTY_PROJECTION, type HighlightLevel, type SelectionProjection } from './projection';
+import { EMPTY_PROJECTION, objectTreeVolumes, type HighlightLevel, type SelectionProjection } from './projection';
 
 export interface HeightRangeSelection {
   objectId: number;
@@ -68,8 +68,13 @@ export const useObjectListStore = create<ObjectListState>((set) => ({
   setStructure: (structure) => set(s => {
     const selection = s.heightRangeSelection;
     const object = selection && structure.find(o => o.id === selection.objectId);
+    const expanded = { ...s.expanded };
+    for (const object of structure) {
+      if (expanded[object.id] === undefined && object.isCut && objectTreeVolumes(object).connectors.length)
+        expanded[object.id] = true;
+    }
     return !selection || (object && selectedHeightRanges(object, selection).length)
-      ? { structure } : { structure, heightRangeSelection: null, heightRangeFocus: null };
+      ? { structure, expanded } : { structure, expanded, heightRangeSelection: null, heightRangeFocus: null };
   }),
   setLoaded: (loaded) => set({ loaded }),
   toggleExpanded: (objectId) => set((s) => ({

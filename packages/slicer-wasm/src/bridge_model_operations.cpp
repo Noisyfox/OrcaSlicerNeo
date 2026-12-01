@@ -156,6 +156,7 @@ json model_structure_json_filtered(const std::set<std::size_t>* object_ids) {
             const auto& volume = object->volumes[vi];
             volumes.push_back(json{{"id", volume->id().id}, {"index", vi}, {"name", volume->name},
                 {"type", volume_type_string(volume->type())}, {"isSplittable", volume->is_splittable()}});
+            if (object->is_cut() && volume->is_cut_connector()) volumes.back()["cutConnector"] = true;
             const auto& stats = volume->mesh().stats();
             if (!stats.manifold() || stats.repaired())
                 volumes.back()["meshWarning"] = {{"openEdges", stats.open_edges},
@@ -169,6 +170,9 @@ json model_structure_json_filtered(const std::set<std::size_t>* object_ids) {
         objects.push_back(json{{"id", object->id().id}, {"index", oi}, {"name", object->name},
             {"printable", object->printable}, {"autoDrop", object->auto_drop}, {"isCut", object->is_cut()}, {"instanceCount", object->instances.size()},
             {"volumes", std::move(volumes)}, {"instances", std::move(instances)}});
+        if (object->is_cut() && object->volumes.size() == 1 && object->volumes[0]->is_cut_connector()
+            && object->volumes[0]->cut_info.connector_type == CutConnectorType::Dowel)
+            objects.back()["standaloneDowel"] = true;
         if (object->layer_height_profile.get().size() > 4)
             objects.back()["hasVariableLayerHeight"] = true;
         if (!object->layer_config_ranges.empty())
@@ -1707,6 +1711,27 @@ EMSCRIPTEN_KEEPALIVE const char* orc_get_model_structure() {
 // IDs (rather than positional indices) means a structural mutation elsewhere
 // cannot silently target the wrong entity — see spec/ObjectList-and-Parts.md §7.
 // -------------------------------------------------------------------------
+
+EMSCRIPTEN_KEEPALIVE const char* orc_invalidate_cut_info(double object_id) {
+    try {
+        const auto id = to_object_id(object_id);
+        ModelObject* object = id ? find_object_by_id(*id) : nullptr;
+        if (!object) return error_json("object not found");
+        if (!object->is_cut()) return error_json("object has no cut information");
+
+        // Copy the complete identity before invalidating any member, including
+        // the selected object itself. Re-cuts may share an ID but differ in checksum.
+        const CutObjectBase family = object->cut_id;
+        for (ModelObject* member : state().model.objects)
+            if (member->cut_id.is_equal(family))
+                member->invalidate_cut();
+        return dup_json(json{{"ok", true}}.dump());
+    } catch (const std::exception& e) {
+        return error_json(e.what());
+    } catch (...) {
+        return error_json("unknown C++ exception");
+    }
+}
 
 EMSCRIPTEN_KEEPALIVE const char* orc_rename_object(double object_id, const char* name_cstr) {
     try {

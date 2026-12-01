@@ -238,6 +238,45 @@ export function SceneE2eProbe({ activeTab, sceneInteraction, glVolumes, previewV
       };
     },
     pointerOwner: () => sceneInteraction.owner,
+    cutGizmoEvidence: () => {
+      const handles: Record<string, number[]> = {};
+      let rotationScale: number[] | null = null;
+      let surface: { depth: number; color: string } | null = null;
+      scene.traverseVisible(object => {
+        if (object.name === 'Cut rotation scale') {
+          object.updateWorldMatrix(true, false);
+          rotationScale = object.matrixWorld.toArray();
+        }
+        if (!(object instanceof THREE.Mesh) || !object.userData.cutHandle) return;
+        handles[object.userData.cutHandle] = object.getWorldPosition(new THREE.Vector3()).toArray();
+        if (object.name === 'Dovetail surface') {
+          object.geometry.computeBoundingBox();
+          surface = { depth: object.geometry.boundingBox.getSize(new THREE.Vector3()).z, color: object.material.color.getHexString() };
+        }
+      });
+      const cut = sceneInteraction.cut, draft = cut.previewDraft;
+      let snap: { triangles: number; minGap: number; width: number } | null = null;
+      const pin = scene.getObjectByName('Snap connector');
+      if (pin instanceof THREE.Mesh) {
+        const points = pin.geometry.getAttribute('position');
+        let gap = Infinity, max = 0;
+        for (let i = 0; i < points.count; i++) {
+          const x = Math.abs(points.getX(i));
+          gap = Math.min(gap,x); max = Math.max(max,x);
+        }
+        snap = { triangles: points.count/3, minGap: gap*2, width: max*2 };
+      }
+      const visibleSides: boolean[] = [];
+      scene.traverseVisible(obj => { if (obj.userData.piece) visibleSides.push(obj.userData.showUpper); });
+      return { handles, rotationScale, surface, visibleSides, snap, sectionLoops: cut.section?.loops.length, connectors: cut.connectors, center: draft?.center, rotation: draft?.rotation };
+    },
+    cutPreviewBounds: () => {
+      const bounds = new THREE.Box3();
+      scene.traverseVisible(object => {
+        if (object instanceof THREE.Mesh && object.userData.piece) bounds.expandByObject(object, true);
+      });
+      return bounds.isEmpty() ? null : { min: bounds.min.toArray(), max: bounds.max.toArray() };
+    },
     selectionInstanceCount: () => sceneInteraction.selectionInstanceCount,
     // The e2e fixture's instance collection is deterministic, while a
     // headless Electron ray at the far instance can intermittently miss

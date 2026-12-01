@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ModelObjectStructure } from '@slicer/client';
-import { buildSelectableRows, objectListValidity, projectObjectGroups, projectSelection, resolveAssemblyTargets } from './projection';
+import { buildSelectableRows, objectTreeVolumes, objectListValidity, projectObjectGroups, projectSelection, resolveAssemblyTargets } from './projection';
 import type { PlateSessionSnapshot } from '@slicer/client';
 
 const structure: ModelObjectStructure[] = [
@@ -21,6 +21,16 @@ const structure: ModelObjectStructure[] = [
     instances: [{ id: 22, index: 0, printable: true }],
   },
 ];
+
+it('keeps the native indices of ordinary parts around hidden cut connectors', () => {
+  const [first, second] = structure[0].volumes;
+  const connector = { ...first, id: 13, index: 1, cutConnector: true as const };
+  const object = { ...structure[0], isCut: true, volumes: [first, connector, { ...second, index: 2 }] };
+  expect(objectTreeVolumes(object).connectors).toEqual([connector]);
+  const parts = buildSelectableRows([object]).filter(row => row.kind === 'part');
+  expect(parts.map(row => row.target.volumeIdx)).toEqual([0, 2]);
+  expect(parts.map(row => row.volumeIds)).toEqual([['1:10:20'], ['1:11:20']]);
+});
 
 describe('projectSelection', () => {
   it('highlights only a part row when a single part is selected', () => {

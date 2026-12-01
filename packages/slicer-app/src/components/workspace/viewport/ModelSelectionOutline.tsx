@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
+import { filterOutlineByDepth, useSelectionOutlineDepth } from './SelectionOutlineDepth';
 import { Outlines } from '@react-three/drei';
 import * as THREE from 'three';
 
@@ -27,6 +28,7 @@ export function modelOutlineColour(fill: string): string {
 export function ModelSelectionOutline({ geometry: source, colour, opacity, transparent }: {
   geometry: THREE.BufferGeometry; colour: string; opacity: number; transparent: boolean;
 }) {
+  const depth = useSelectionOutlineDepth();
   const geometry = useMemo(() => buildModelOutlineGeometry(source), [source]);
   const carrierMaterial = useMemo(() => new THREE.MeshBasicMaterial({ visible: false }), []);
   useLayoutEffect(() => () => geometry.dispose(), [geometry]);
@@ -39,7 +41,9 @@ export function ModelSelectionOutline({ geometry: source, colour, opacity, trans
     group.current?.traverse(object => {
       if (!(object instanceof THREE.Mesh)) return;
       object.raycast = NO_OUTLINE_RAYCAST;
+      object.onBeforeRender = (gl, _scene, camera) => depth.render(gl, camera, source, object.matrixWorld);
       for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+        material.onBeforeCompile = (shader: THREE.WebGLProgramParametersWithUniforms) => filterOutlineByDepth(shader, depth);
         material.depthWrite = false;
         materials.current.add(material);
       }

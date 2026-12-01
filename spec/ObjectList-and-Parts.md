@@ -6,7 +6,7 @@
 Boolean remains unimplemented; section 10 records the agreed design and its
 implementation/qualification requirements.
 The shared Prepare workspace supports [Height Range Modifiers](#91-height-range-modifiers).
-Brim points and cut connectors remain deferred.
+The Object List groups connectors from the [Cut gizmo](Viewport%20Interaction.md#cut-gizmo). Brim points remain deferred.
 
 
 ## 1. Goal
@@ -78,12 +78,21 @@ Use the approved thin-bridge approach:
 - `merge(false)` / `append_menu_item_merge_to_single_object()`: the upstream
   menu function is defined but has no call site and is not part of the
   delivered feature.
-- Brim points and cut connectors.
+- Brim points.
 
 Multi-plate, history, painting and preset editing are delivered under their
 respective specifications; they are not deferred by this document.
 
 ## 4. Object List Tree Shape
+
+A cut object containing connector volumes and more than one volume opens with
+one **Cut connectors** row. Selecting it selects those volumes in the active
+instance. Ordinary parts use their native indices. A lone ordinary solid is
+represented by the object row, and a detached single-volume dowel stays a
+separate object. **Invalidate cut info** on a result object or its connector
+row clears the native cut identity and connector flags for every matching
+result, including detached pins. Former connectors then appear as ordinary
+parts with their existing volume types. The operation is one project Undo step.
 
 The tree is:
 

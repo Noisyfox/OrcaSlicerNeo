@@ -40,7 +40,7 @@ import type {
   ExportProjectRequest, ExportProjectResult, RgbaThumbnail, CancelResult, ModelObjectBuffer, DeleteObjectsResult,
   DeleteVolumesResult, CloneObjectsResult, ReorderStructureResult,
   AddVolumeRequest, AddVolumeResult, ModelStructureResult, ModelObjectStructure, MutationResult, SplitVolumeResult, SplitObjectResult,
-  AssemblyTarget, MergeObjectsResult, PrepareModelRepairResult, MeshBooleanRequest, MeshBooleanResult, SeparateInstancesResult, AddInstanceResult, RemoveInstanceResult, VolumeType,
+  AssemblyTarget, MergeObjectsResult, PrepareModelRepairResult, CutResult, CutSectionResult, CutPiecesResult, MeshBooleanRequest, MeshBooleanResult, SeparateInstancesResult, AddInstanceResult, RemoveInstanceResult, VolumeType,
   ClientToolpath, ToolpathFeature, ModelTransform,
   ReadLogResult, PreviewMetadata, PreviewToolpathMetrics,
   PreviewAnalysis, PreviewMetricKey,
@@ -1693,6 +1693,7 @@ function modelStructure(value: unknown): boolean {
     typeof object.printable === 'boolean' && typeof object.autoDrop === 'boolean' && typeof object.isCut === 'boolean' && Array.isArray(object.volumes) && object.volumes.every(volume =>
       isRecord(volume) && modelCounts(volume, 'id', 'index') && volume.id !== 0 && typeof volume.name === 'string' &&
       ['model_part', 'negative_volume', 'parameter_modifier', 'support_blocker', 'support_enforcer'].includes(volume.type as string) &&
+      (volume.cutConnector === undefined || volume.cutConnector === true) &&
       typeof volume.isSplittable === 'boolean' &&
       (volume.meshWarning === undefined || (isRecord(volume.meshWarning) && modelCounts(volume.meshWarning, 'openEdges', 'repairedErrors')))) &&
     Array.isArray(object.instances) && object.instanceCount === object.instances.length && object.instances.every(instance =>
@@ -3304,6 +3305,69 @@ export function createClient(
                       [JSON.stringify(targets), name]), value => modelCounts(value, 'objectId', 'objects') && value.objectId !== 0);
     },
 
+    async releaseCutPieces() {
+      (await module()).ccall('orc_release_cut_pieces', 'void', [], []);
+    },
+
+    async getCutPieces(request): Promise<CutPiecesResult> {
+      const m = await module();
+      const raw = callJson(m, 'orc_get_cut_pieces', ['string'], [JSON.stringify(request)]);
+      if (!isRecord(raw) || raw.ok !== true) return { ok: false,
+        error: isRecord(raw) && typeof raw.error === 'string' ? raw.error : 'Invalid Cut pieces' };
+      const ptr = normalizeCount(raw.ptr), floats = normalizeCount(raw.floats);
+      try {
+        if (ptr === null || floats === null || ptr % 4 || (floats > 0 && !ptr) ||
+            ptr + floats * 4 > m.HEAPU8.byteLength || !Array.isArray(raw.pieces)) throw new Error('Invalid Cut piece buffer');
+        const pieces = raw.pieces.map(piece => {
+          if (!isRecord(piece) || typeof piece.upper !== 'boolean') throw new Error('Invalid Cut piece');
+          const id = normalizeCount(piece.id), triangles = normalizeCount(piece.triangles);
+          if (id === null || triangles === null) throw new Error('Invalid Cut piece geometry');
+          return { id, triangles, upper: piece.upper };
+        });
+        if (pieces.reduce((n,p) => n+p.triangles*9,0) !== floats) throw new Error('Invalid Cut piece length');
+        return { ok: true, pieces, positions: new Float32Array(m.HEAPU8.buffer, ptr, floats).slice() };
+      } finally { if (ptr) m._free(ptr); }
+    },
+
+    async getCutSection(request): Promise<CutSectionResult> {
+      const m = await module();
+      const raw = callJson(m, 'orc_get_cut_section', ['string'], [JSON.stringify(request)]);
+      if (!isRecord(raw) || raw.ok !== true) return { ok: false,
+        error: isRecord(raw) && typeof raw.error === 'string' ? raw.error : 'Invalid Cut section' };
+      const ptr = normalizeCount(raw.ptr), floats = normalizeCount(raw.floats);
+      try {
+        if (ptr === null || floats === null || ptr % 4 || (floats > 0 && !ptr) ||
+            ptr + floats * 4 > m.HEAPU8.byteLength || !Array.isArray(raw.loops)) throw new Error('Invalid Cut section buffer');
+        const loops = raw.loops.map(loop => {
+          if (!isRecord(loop) || typeof loop.hole !== 'boolean' || typeof loop.count !== 'number' ||
+              !Number.isSafeInteger(loop.count) || loop.count < 3) throw new Error('Invalid Cut section loop');
+          return { count: loop.count, hole: loop.hole };
+        });
+        const xyFloats = loops.reduce((n, loop) => n + loop.count * 2, 0);
+        const snapFloats = floats - xyFloats;
+        if (snapFloats < 0 || snapFloats % 9 || !!snapFloats !== !!request.connectors?.some(c => c.type === 'snap'))
+          throw new Error('Invalid Cut section length');
+        const values = new Float32Array(m.HEAPU8.buffer, ptr, floats);
+        if (!Array.isArray(raw.invalidConnectors) || !raw.invalidConnectors.every(v => normalizeCount(v) !== null))
+          throw new Error('Invalid Cut connector validation result');
+        return { ok: true, loops, invalidConnectors: raw.invalidConnectors as number[], xy: values.slice(0,xyFloats),
+          snapPositions: snapFloats ? values.slice(xyFloats) : undefined };
+      } finally { if (ptr) m._free(ptr); }
+    },
+
+    async applyCut(request): Promise<CutResult> {
+      const raw = callJson(await module(), 'orc_apply_cut', ['string'], [JSON.stringify(request)]);
+      if (isRecord(raw) && raw.ok === true && raw.changed === false) {
+        if (raw.warning === 'open_edges' && !Object.hasOwn(raw, 'plate_session'))
+          return { ok: true, changed: false, warning: 'open_edges' };
+        return { ok: false, error: 'Invalid Cut repair response' };
+      }
+      return normalizeStructuralResult<Exclude<CutResult, { ok: true; changed: false }>>(raw, value =>
+        value.changed === true && modelIds(value.newObjectIds) && value.newObjectIds.length > 0
+        && modelStructure(value.objects) && value.newObjectIds.every(id =>
+          (value.objects as ModelObjectStructure[]).some(object => object.id === id)));
+    },
+
     async prepareModelRepair(objectId, volumeId, keepPainting): Promise<PrepareModelRepairResult> {
       const raw = callJson(await module(), 'orc_prepare_model_repair', ['number', 'number', 'number'],
         [objectId, volumeId, keepPainting ? 1 : 0]);
@@ -3355,6 +3419,11 @@ export function createClient(
       const m = await module();
       return normalizeStructuralResult<RemoveInstanceResult>(callJson(m, 'orc_remove_instance', ['number', 'number'],
                       [objectId, instanceId]));
+    },
+
+    async invalidateCutInfo(objectId: number): Promise<MutationResult> {
+      const m = await module();
+      return callJson(m, 'orc_invalidate_cut_info', ['number'], [objectId]) as MutationResult;
     },
 
     async renameObject(objectId: number, name: string): Promise<MutationResult> {

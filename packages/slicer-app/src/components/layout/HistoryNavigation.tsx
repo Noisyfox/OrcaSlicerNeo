@@ -1,3 +1,4 @@
+import { useCutHistory } from '../workspace/viewport/gizmo/cut/CutSession';
 import { Undo2, Redo2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { TooltipFor } from '@/components/ui/tooltip';
@@ -21,6 +22,7 @@ export function HistoryNavigation({ activeTab, coordinator }: {
   const restoring = useHistoryRestoreStore((s) => s.phase !== 'idle');
   const error = useHistoryRestoreStore((s) => s.error);
   const history = useHistoryNavigationStore((s) => s.status);
+  const cut = useCutHistory();
   const painting = usePaintingState();
   const paintingPending = painting != null && painting.phase !== 'closed' && painting.phase !== 'idle';
   const unavailable = paintingPending || isSerialSliceBusy(platform.runtime, status) || !isPrepareTab(activeTab);
@@ -28,17 +30,20 @@ export function HistoryNavigation({ activeTab, coordinator }: {
   return (
     <div className="flex shrink-0 items-center [-webkit-app-region:no-drag]" data-testid="history-navigation">
       {(['undo', 'redo'] as const).map((direction) => {
-        const disabled = unavailable || historyNavigationDisabled(history, direction, restoring, !!coordinator);
-        const entries = projectHistoryEntries(history, direction);
-        const label = historyNextOperationLabel(history, direction);
+        const entries = cut.session ? cut[direction] : projectHistoryEntries(history, direction);
+        const disabled = unavailable || (cut.session ? entries.length === 0 : historyNavigationDisabled(history, direction, restoring, !!coordinator));
+        const verb = direction === 'undo' ? 'Undo' : 'Redo';
+        const label = cut.session ? [verb, entries[0]?.label].filter(Boolean).join(' ') : historyNextOperationLabel(history, direction);
         const Icon = direction === 'undo' ? Undo2 : Redo2;
         const navigate = (entryId?: string) => {
-          if (disabled || !coordinator) return;
+          if (disabled) return;
+          if (cut.session) { cut.session.navigate(direction, entryId); return; }
+          if (!coordinator) return;
           void coordinator.restore(entryId ? { jump: entryId, direction } : direction);
         };
         return (
-          <ContextMenu key={direction} disabled={disabled || entries.length === 0}>
-            <TooltipFor content={`${label} · Right-click for history`} disabled={disabled}>
+          <ContextMenu key={`${direction}-${cut.session?.editor ? 'connectors' : cut.session ? 'cut' : 'project'}`} disabled={disabled || entries.length === 0}>
+            <TooltipFor content={entries.length ? `${label} · Right-click for history` : label} disabled={disabled}>
               <ContextMenuTrigger
                 onContextMenuCapture={(event) => {
                   if (disabled || entries.length === 0) event.preventDefault();
@@ -48,7 +53,7 @@ export function HistoryNavigation({ activeTab, coordinator }: {
                 <Icon />
               </ContextMenuTrigger>
             </TooltipFor>
-            <ContextMenuContent aria-label={`${direction === 'undo' ? 'Undo' : 'Redo'} history`}>
+            <ContextMenuContent aria-label={`${verb} history`}>
               <ContextMenuGroup>
                 {entries.map((entry) => (
                   <ContextMenuItem key={entry.id} disabled={disabled} onClick={() => navigate(entry.id)} data-testid={`history-${direction}-entry-${entry.id}`}>

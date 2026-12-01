@@ -2414,6 +2414,21 @@ describe('SlicerClient bridge contract', () => {
       expect((await c.getModelStructure()).objects.find(o => o.id === clone.newObjectIds[0])?.isCut).toBe(true);
     });
 
+    it('invalidates matching cut objects and leaves other cuts intact', async () => {
+      const c = createClient(async () => createMockModule({ cutObject: true }));
+      await c.addModel(new Uint8Array(4), 'stl');
+      await c.addModel(new Uint8Array(4), 'stl');
+      const [first, unrelated] = (await c.getModelStructure()).objects;
+      const clone = await c.cloneObjects([first.id]);
+      if (!clone.ok) throw new Error(clone.error);
+      expect((await c.invalidateCutInfo(clone.newObjectIds[0])).ok).toBe(true);
+      const objects = (await c.getModelStructure()).objects;
+      expect(objects.filter(o => o.isCut).map(o => o.id)).toEqual([unrelated.id]);
+      expect((await c.invalidateCutInfo(first.id)).ok).toBe(false);
+      expect((await c.invalidateCutInfo(0)).ok).toBe(false);
+      expect((await c.getModelStructure()).objects).toEqual(objects);
+    });
+
     it.each([undefined, null, 'false', 0])('rejects missing or invalid cut metadata in complete and incremental reads: %j', async isCut => {
       const module = createMockModule(); const c = createClient(async () => module);
       await c.addModel(new Uint8Array(4), 'stl');

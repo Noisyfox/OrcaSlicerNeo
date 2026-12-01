@@ -921,6 +921,53 @@ export interface AssemblyTarget {
   instanceIds: number[];
 }
 export type MergeObjectsResult = ModelMutationResult<{ objectId: number; objects: number }>;
+export type CutSideAction = 'discard' | 'keep' | 'place' | 'flip';
+export interface CutGroove {
+  depth: number;
+  width: number;
+  flankAngle: number;
+  angle: number;
+  depthTolerance: number;
+  widthTolerance: number;
+  count: number;
+  gap: number;
+}
+export interface CutConnector {
+  position: [number, number, number];
+  type: 'plug' | 'dowel' | 'snap';
+  style: 'prism' | 'frustum';
+  shape: 'triangle' | 'square' | 'hexagon' | 'circle';
+  depth: number;
+  diameter: number;
+  depthTolerance: number;
+  diameterTolerance: number;
+  angle: number;
+}
+export interface CutRequest {
+  snapProfile?: { space: number; bulge: number };
+  groove?: CutGroove;
+  connectors?: CutConnector[];
+  objectId: number;
+  instanceId: number;
+  revision: number;
+  center: [number, number, number];
+  /** Column-major world rotation. The third column is the positive normal. */
+  rotation: [number, number, number, number, number, number, number, number, number];
+  grouping?: { center: CutRequest['center']; rotation: CutRequest['rotation']; toggled: number[] };
+  upper: CutSideAction;
+  lower: CutSideAction;
+  asParts: boolean;
+  keepPainting: boolean;
+  openEdges: 'ask' | 'repair' | 'apply';
+}
+export type CutSectionRequest = Pick<CutRequest, 'objectId' | 'instanceId' | 'revision' | 'center' | 'rotation' | 'grouping' | 'connectors' | 'groove' | 'snapProfile'>;
+export type CutPiecesResult = { ok: true; positions: Float32Array; pieces: Array<{ id: number; upper: boolean; triangles: number }> }
+  | { ok: false; error: string };
+export type CutSectionResult = { ok: true; snapPositions?: Float32Array; invalidConnectors: number[]; xy: Float32Array; loops: Array<{ count: number; hole: boolean }> }
+  | { ok: false; error: string };
+export type CutResult = ModelMutationResult<{ changed: true; newObjectIds: number[]; objects: ModelObjectStructure[] }>
+  | { ok: true; changed: false; warning: 'open_edges' };
+
 export type PrepareModelRepairResult =
   | { ok: true; outcome: 'unchanged' }
   | { ok: true; outcome: 'repaired'; volumeId: number; paintingRemoved: boolean }
@@ -986,6 +1033,7 @@ export interface ModelVolumeStructure {
   type: VolumeType;
   /** Whether this volume can be split into multiple parts. */
   isSplittable: boolean;
+  cutConnector?: true;
   meshWarning?: { openEdges: number; repairedErrors: number };
 }
 
@@ -1016,6 +1064,7 @@ export interface ModelObjectStructure {
   name: string;
   /** Native cut identity; cut objects cannot participate in Assemble. */
   isCut: boolean;
+  standaloneDowel?: true;
   /** Object-level flag; distinct from per-instance `printable`. */
   printable: boolean;
   /** Automatic bed placement is shared by every instance of the object. */
@@ -1991,6 +2040,10 @@ export interface SlicerClient extends LayerHeightApi, PaintingApi, MeasureApi, S
   splitObjectToObjects(objectId: number, options: SplitObjectOptions): Promise<SplitObjectResult>;
   /** Assemble objects into one multipart object; returns the new object's stable ID. */
   mergeObjectsToMultipart(targets: AssemblyTarget[], name: string): Promise<MergeObjectsResult>;
+  releaseCutPieces(): Promise<void>;
+  getCutPieces(request: CutSectionRequest): Promise<CutPiecesResult>;
+  getCutSection(request: CutSectionRequest): Promise<CutSectionResult>;
+  applyCut(request: CutRequest): Promise<CutResult>;
   prepareModelRepair(objectId: number, volumeId: number, keepPainting: boolean): Promise<PrepareModelRepairResult>;
   applyModelRepairs(volumeIds: number[]): Promise<ReorderStructureResult>;
   meshBoolean(request: MeshBooleanRequest): Promise<MeshBooleanResult>;
@@ -2001,6 +2054,7 @@ export interface SlicerClient extends LayerHeightApi, PaintingApi, MeasureApi, S
   /** Remove a specific instance from an object by stable ID. */
   removeInstance(objectId: number, instanceId: number): Promise<RemoveInstanceResult>;
   /** Rename an object by its stable ObjectID. */
+  invalidateCutInfo(objectId: number): Promise<MutationResult>;
   renameObject(objectId: number, name: string): Promise<MutationResult>;
   /** Rename a specific part (volume) by its stable ObjectID. */
   renameVolume(volumeId: number, name: string): Promise<MutationResult>;

@@ -75,11 +75,13 @@ its gouraud/phong vertex shaders expand by 3 framebuffer pixels, and their
 otherwise RGB (0.988, 0.988, 0.988). Neo uses the same 3-pixel width and rounded
 sRGB colours (`#1c2a35` / `#fcfcfc`) with tone mapping disabled.
 
-This is an approximation within drei's inverted-hull renderer. Contrast is
-chosen from the selected fill before lighting; painted models use the first
-occupied colour group. It does not reproduce Orca's per-fragment contrast,
-depth-edge detection, stencil pass, or MSAA mask. Ordinary depth testing hides
-the outline behind foreground objects.
+Neo chooses contrast from the selected fill before lighting. Painted models use
+the first occupied colour group. Before drawing each expanded hull, Neo renders
+the source volume into a depth texture shared across selections. A fragment can
+extend into the background or across a visible depth break. On a continuous
+wall, this suppresses the internal caps where reassigned Cut pieces meet.
+The main framebuffer's depth test handles foreground objects. Orca also uses
+per-fragment contrast, stencil and per-sample MSAA coverage.
 
 In the installed drei version, `screenspace=false` selects pixel offsets;
 `screenspace=true` selects world-unit extrusion. The outline uses a private,
@@ -87,8 +89,9 @@ non-indexed copy of the original model geometry with uniform per-face normals;
 `angle=0` preserves those normals. Reusing averaged source normals can fold the
 expanded hull into the surface and expose internal triangle streaks. Painted
 models also use the original model geometry so paint splits cannot affect the
-silhouette. Each selected volume adds one draw call, an expanded geometry buffer
-(three positions and three normals per triangle), and outline/carrier materials.
+silhouette. Each selected volume draws its original surface into the depth
+target and its expanded hull into the viewport. Its private expanded geometry
+stores three positions and three normals per triangle.
 Private geometry is disposed on replacement or deselection; materials are
 disposed on deselection. The inner
 outline mesh disables raycasting and depth writes; model BVH picking and paint
@@ -100,9 +103,10 @@ outline parameters, source geometry isolation, uniform triangle normals,
 selection/deselection, painted-model dragging, and the primary Electron
 import/slice/preview/export flow. Real WASM import of the bundled
 `3DBenchy.drc` verifies per-face outline normals and provides inspected roof/side
-screenshots with the planar triangle streaks removed. The repository unit suite
-and typechecks pass. Native-Orca pixel comparison and Web E2E remain outside
-the completed validation.
+screenshots with the planar triangle streaks removed. Electron also cuts Benchy
+at Z = 24 mm after reassigning the roof, then checks selected pixels across
+both cabin pillars. The repository unit suite and typechecks pass. Native-Orca
+pixel comparison and Web E2E remain outside the completed validation.
 
 ## 4. Preview
 

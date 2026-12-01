@@ -119,6 +119,13 @@ export async function refreshAfterModelMutation(
   }
 }
 
+export async function invalidateCutInfoInList(runtime: SlicerRuntime, objectId: number, scene?: SceneInteractionController | null): Promise<MutationOutcome> {
+  const prepared = await prepareObjectListMutation();
+  if (!prepared.ok) return prepared;
+  const { result } = await runProjectHistoryMutation(runtime, 'Invalidate cut info', () => runtime.invalidateCutInfo(objectId), scene);
+  return result;
+}
+
 export async function renameObjectInList(runtime: SlicerRuntime, objectId: number, name: string): Promise<MutationOutcome> {
   const prepared = await prepareObjectListMutation();
   if (!prepared.ok) return prepared;

@@ -4,6 +4,8 @@ import { LayerHeightEditor } from './gizmo/layerHeight/LayerHeightEditor';
 import { editRanges } from '../objectList/heightRangeActions';
 import { selectedHeightRanges } from '../objectList/useObjectListStore';
 import { useObjectListStore } from '../objectList/useObjectListStore';
+import { CutPanel } from './gizmo/cut/CutPanel';
+import { CutViewport } from './gizmo/cut/CutViewport';
 import { MeshBooleanPanel } from './gizmo/meshBoolean/MeshBooleanControls';
 import { useSetupWizardStore } from '@/stores/useSetupWizardStore';
 // packages/slicer-app/src/components/viewport/Viewport.tsx
@@ -247,6 +249,13 @@ export function Viewport({ activeTab, glVolumes, toolpath, projectionStatus = 'n
       if (measureScaleRequest) return;
       const target = event.target as HTMLElement | null;
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (sceneInteraction.gizmo === 'cut' && sceneInteraction.cut.editor && !event.defaultPrevented &&
+          (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'a' &&
+          document.activeElement === viewportRef.current) {
+        event.preventDefault();
+        sceneInteraction.cut.selectConnectors(sceneInteraction.cut.editor.items.map((_, i) => i));
+        return;
+      }
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (useLayerHeight.getState().busy) return;
       const key = event.key.toLowerCase();
@@ -256,6 +265,28 @@ export function Viewport({ activeTab, glVolumes, toolpath, projectionStatus = 'n
           void painting.close().then(closed => { if (closed) sceneInteraction.toggleGizmo('measure'); });
         }
         return;
+      }
+      if (sceneInteraction.gizmo === 'cut') {
+        // Menu navigation and typeahead belong to the focused control.
+        if (event.defaultPrevented || target?.closest('[role="combobox"], [role="listbox"], [role="menu"], [role="dialog"]')) return;
+        if (key === 'escape') {
+          if (sceneInteraction.cut.editor) sceneInteraction.cut.endConnectorEdit(false);
+          else if (!sceneInteraction.cut.busy) { sceneInteraction.cut.close(false); sceneInteraction.closeGizmo(); }
+          event.preventDefault(); return;
+        }
+        if (sceneInteraction.cut.editor && (key === 'delete' || key === 'backspace')) {
+          event.preventDefault(); sceneInteraction.cut.removeConnectors(false); return;
+        }
+        if (key === 'arrowup' || key === 'arrowdown') {
+          if (sceneInteraction.cut.editor) return;
+          if (!viewportRef.current?.contains(document.activeElement) && document.activeElement !== document.body) return;
+          sceneInteraction.cut.move(key === 'arrowup' ? 1 : -1);
+          event.preventDefault(); return;
+        }
+        if (key === 'delete' || key === 'backspace') return;
+      }
+      if (key === 'c' && !event.shiftKey && !slicing) {
+        event.preventDefault(); sceneInteraction.toggleGizmo('cut'); return;
       }
       if (event.key === 'Escape' && sceneInteraction.gizmo === 'mesh-boolean') {
         event.preventDefault(); sceneInteraction.closeGizmo(); return;
@@ -334,7 +365,7 @@ export function Viewport({ activeTab, glVolumes, toolpath, projectionStatus = 'n
   }, []);
 
   const selectPlate = useCallback(async (plateId: string) => {
-    if (plateActionPending || (sceneInteraction.gizmo === 'layer-height' && plateId === plateSession?.currentPlateId)) return;
+    if (plateActionPending || sceneInteraction.cut.editor || (sceneInteraction.gizmo === 'layer-height' && plateId === plateSession?.currentPlateId)) return;
     setPlateActionPending(true);
     try {
       await selectPlateSessionAndClearSelection(platform, plateId, () => {
@@ -474,7 +505,7 @@ export function Viewport({ activeTab, glVolumes, toolpath, projectionStatus = 'n
         // Shift+drag is box selection: claim the press before OrbitControls
         // or DragControls can start their own gesture. A gizmo grab keeps
         // strict priority, and overlay DOM is never hijacked.
-        if (sceneInteractionRef.current?.gizmo !== 'mesh-boolean' && sceneInteractionRef.current?.gizmo !== 'measure' && canStartBoxSelect(native, grabbedGizmo)) {
+        if (!sceneInteractionRef.current?.blocksSelectionDrag && canStartBoxSelect(native, grabbedGizmo)) {
           startBoxSelectGesture(native);
           native.stopImmediatePropagation();
           native.preventDefault();
@@ -514,8 +545,7 @@ export function Viewport({ activeTab, glVolumes, toolpath, projectionStatus = 'n
             onPointerMissed={(event) => {
               if (event.button !== 0) return;
               if (useArrangementStore.getState().active) return;
-              if (sceneInteractionRef.current?.gizmo === 'mesh-boolean' || sceneInteractionRef.current?.gizmo === 'layer-height') return;
-              if (sceneInteractionRef.current?.gizmo === 'measure') return;
+              if (sceneInteractionRef.current?.blocksEmptyClickSelection) return;
               if (!previewTab && !paintingActive) {
                 const rect = viewportRef.current.getBoundingClientRect();
                 const plateId = pickBuildPlateId(sceneStateRef.current, {
@@ -555,6 +585,7 @@ export function Viewport({ activeTab, glVolumes, toolpath, projectionStatus = 'n
               plateSession={plateSession}
               onGestureActive={setCameraGestureActive}
             />
+            {prepareTab && sceneInteraction && <CutViewport scene={sceneInteraction} />}
             {measureActive && <MeasureViewport sceneInteraction={sceneInteraction} onEdit={openMeasureScale} />}
             <CameraFraming
               bounds={bedBounds}
@@ -603,6 +634,7 @@ export function Viewport({ activeTab, glVolumes, toolpath, projectionStatus = 'n
           <GizmoToolbar sceneInteraction={sceneInteraction} onModelAdded={onModelAdded} arrangementOpen={arrangementOpen} onArrangementOpenChange={setArrangementOpen} />
           <div className="pointer-events-auto flex max-h-full w-64 min-w-0 flex-col gap-3 overflow-y-auto rounded-md bg-card p-3 empty:hidden" data-testid="gizmo-options">
             {arrangementOpen && <ArrangementPanel sceneInteraction={sceneInteraction} onClose={closeArrangement} />}
+            {sceneInteraction && <CutPanel scene={sceneInteraction} />}
             <MeshBooleanPanel sceneInteraction={sceneInteraction} />
             <MovePanel sceneInteraction={sceneInteraction} />
             <RotatePanel sceneInteraction={sceneInteraction} />
@@ -790,7 +822,7 @@ function BoxSelectionOverlay({ sceneInteraction }: {
       setRect(null);
       return;
     }
-    const sync = () => setRect(sceneInteraction.boxSelectionRect);
+    const sync = () => setRect(sceneInteraction.cut.selectionRect ?? sceneInteraction.boxSelectionRect);
     sync();
     return sceneInteraction.subscribe(sync);
   }, [sceneInteraction]);

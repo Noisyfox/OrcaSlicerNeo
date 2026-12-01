@@ -130,27 +130,38 @@ export interface SelectableRow {
   target: { objectIdx: number; volumeIdx?: number; instanceIdx?: number };
 }
 
+/** The object row already represents a lone solid. Orca lists ordinary parts
+ * separately when more than one remains, or when a modifier needs its own row. */
+export function objectTreeVolumes(object: ModelObjectStructure) {
+  const connectors = object.isCut && object.volumes.length > 1
+    ? object.volumes.filter(volume => volume.cutConnector) : [];
+  const ordinary = connectors.length ? object.volumes.filter(volume => !volume.cutConnector) : object.volumes;
+  const parts = object.volumes.length > 1 && (ordinary.length > 1 || ordinary.some(v => v.type !== 'model_part'))
+    ? ordinary : [];
+  return { parts, connectors };
+}
+
 /** Build the flat list of selectable rows (pre-order): object, then its part rows
  *  (only when multi-volume), then its instance rows (only when multi-instance). */
 export function buildSelectableRows(structure: ModelObjectStructure[]): SelectableRow[] {
   const rows: SelectableRow[] = [];
   structure.forEach((obj, oi) => {
-    const volCount = obj.volumes.length;
+    const { parts } = objectTreeVolumes(obj);
     const instCount = obj.instances.length;
     const objectIds: string[] = [];
     for (const volume of obj.volumes)
       for (const instance of obj.instances) objectIds.push(`${obj.id}:${volume.id}:${instance.id}`);
     rows.push({ key: `obj:${oi}`, kind: 'object', volumeIds: objectIds, target: { objectIdx: oi } });
-    if (volCount > 1) {
-      for (let vi = 0; vi < volCount; vi++)
-        rows.push({
-          key: `vol:${oi}:${vi}`,
-          kind: 'part',
-          // Instance 0 as the static fallback; the caller re-anchors to the
-          // current selection's single instance.
-          volumeIds: [`${obj.id}:${obj.volumes[vi].id}:${obj.instances[0].id}`],
-          target: { objectIdx: oi, volumeIdx: vi },
-        });
+    for (const volume of parts) {
+      const vi = volume.index;
+      rows.push({
+        key: `vol:${oi}:${vi}`,
+        kind: 'part',
+        // Instance 0 as the static fallback; the caller re-anchors to the
+        // current selection's single instance.
+        volumeIds: [`${obj.id}:${volume.id}:${obj.instances[0].id}`],
+        target: { objectIdx: oi, volumeIdx: vi },
+      });
     }
     if (instCount > 1) {
       for (let ii = 0; ii < instCount; ii++)

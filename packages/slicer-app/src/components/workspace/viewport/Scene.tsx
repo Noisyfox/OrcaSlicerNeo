@@ -9,6 +9,7 @@ import type { LoadedObject } from './useModelLoader';
 import { modelGenerationForVolumes } from './useModelLoader';
 import { BedPlate } from './BedPlate';
 import { useBedModel, useBedTexture } from './useBedResources';
+import { SelectionOutlineDepthProvider } from './SelectionOutlineDepth';
 import { GLVolumeMesh } from './ModelMesh';
 import type { ToolpathGeometry } from './useSliceResult';
 import { ToolpathLines } from './ToolpathLines';
@@ -47,7 +48,9 @@ export function Scene({ activeTab, controller, wipeTowerVolumes, glVolumes, tool
     <SceneInteractionProvider controller={controller}>
       {__ORCA_E2E__ && <PaintingVisualProbe />}
       {__ORCA_E2E__ && <InstanceIsolationProbe sceneInteraction={controller} glVolumes={glVolumes} />}
-      <SceneContents activeTab={activeTab} controller={controller} wipeTowerVolumes={wipeTowerVolumes} glVolumes={glVolumes} toolpath={toolpath} plateSession={plateSession} structure={structure} onEmptyBedClick={onEmptyBedClick} />
+      <SelectionOutlineDepthProvider>
+        <SceneContents activeTab={activeTab} controller={controller} wipeTowerVolumes={wipeTowerVolumes} glVolumes={glVolumes} toolpath={toolpath} plateSession={plateSession} structure={structure} onEmptyBedClick={onEmptyBedClick} />
+      </SelectionOutlineDepthProvider>
     </SceneInteractionProvider>
   );
 }
@@ -195,6 +198,11 @@ function SceneContentTree({ glVolumes, toolpath, interactive, preview = false, s
   bodyDragEnabled: boolean;
 }) {
   const isolation = useSyncExternalStore(controller.instanceHider.subscribe, controller.instanceHider.getSnapshot);
+  const subscribe = useCallback((listener: () => void) => controller.subscribe(listener), [controller]);
+  const hiddenCutInstance = useSyncExternalStore(subscribe, () => {
+    const cut = controller.cut;
+    return !preview && (cut.editor || (cut.draft?.groove && cut.groovePreview && !cut.groovePreview.error)) ? cut.target?.instanceId : undefined;
+  });
   // Unmount hidden meshes so their invisible painted pick surfaces also leave
   // the raycast tree. The loader retains every source geometry and list row.
   const visibleVolumes = useMemo(() => visibleToolVolumes(glVolumes, preview ? null : isolation), [glVolumes, preview, isolation]);
@@ -203,7 +211,7 @@ function SceneContentTree({ glVolumes, toolpath, interactive, preview = false, s
       {!preview && !hidesWipeTowers(isolation) && wipeTowerVolumes && <WipeTowerVolumes collection={wipeTowerVolumes} interactive={interactive}
         selectionRevision={selectionRevision} bodyDragEnabled={bodyDragEnabled} />}
       {!preview && <HeightRangePlanes volumes={visibleVolumes} />}
-      {visibleVolumes.map((volume) => (
+      {visibleVolumes.filter(volume => volume.buffer.instanceId !== hiddenCutInstance || structure?.some(o => o.id === volume.buffer.objectId && o.volumes.some(v => v.id === volume.buffer.volumeId && v.type !== 'model_part'))).map((volume) => (
         <GLVolumeMesh key={volume.id} data={volume} interactive={interactive} preview={preview} structure={structure} plateSession={plateSession}
           selectionRevision={selectionRevision} bodyDragEnabled={bodyDragEnabled} onModelSelection={leaveHeightRangeSelection} />
       ))}
