@@ -205,7 +205,7 @@ describe('SceneInteractionController', () => {
     expect(controller.gizmo).toBeNull();
   });
 
-  it('restores Measure only for surviving history targets', () => {
+  it('restores Measure for surviving history targets and ignores unsupported history modes', () => {
     const structure: ModelStructureResult = { ok: true, objects: [{
       id: 100, index: 0, name: 'Owner', printable: true, autoDrop: true, isCut: false, instanceCount: 2,
       volumes: [{ id: 200, index: 0, name: 'Part', type: 'model_part', isSplittable: false }],
@@ -218,6 +218,12 @@ describe('SceneInteractionController', () => {
     expect(controller.selectedVolumes()).toEqual([volumes[2]]);
     controller.restoreHistoryContext({ ...context, selection: { ...context.selection, partIds: [999] } }, structure);
     expect(controller.gizmo).toBeNull();
+
+    for (const type of ['cut', 'mesh-boolean', 'constructor']) {
+      controller.restoreHistoryContext({ ...context, gizmo: { type } }, structure);
+      expect(controller.selectedVolumes()).toEqual([volumes[2]]);
+      expect(controller.gizmo).toBeNull();
+    }
   });
 
   it('starts one history transaction for a drag and commits only on release', async () => {

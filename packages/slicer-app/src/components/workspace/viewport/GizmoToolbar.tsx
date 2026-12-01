@@ -16,26 +16,21 @@ import { TooltipFor } from '@/components/ui/tooltip';
 import { Separator } from '@/components/ui/separator';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { addModel } from '../actions/sceneActions';
-import type { OpenGizmo, SceneInteractionController } from './SceneInteractionController';
+import { GIZMO_MODES, type GizmoMode, type SceneInteractionController } from './SceneInteractionController';
 import { paintingTarget, usePaintingController, usePaintingState } from './gizmo/painting/PaintingProvider';
 import { useFilamentSessionStore } from '@/stores/useFilamentSessionStore';
 import { ArrangementButton } from '../arrangement/ArrangementControls';
 import { closeMeasureForCommand, measureSessionActive } from './gizmo/measure/projectCommands';
 
-const GIZMO_BUTTONS: ReadonlyArray<{
-  mode: Exclude<OpenGizmo, null>;
-  label: string;
-  icon: typeof Move;
-  testId: string;
-}> = [
-  { mode: 'move', label: 'Move', icon: Move, testId: 'gizmo-btn-move' },
-  { mode: 'rotate', label: 'Rotate', icon: Rotate3d, testId: 'gizmo-btn-rotate' },
-  { mode: 'scale', label: 'Scale', icon: Scaling, testId: 'gizmo-btn-scale' },
-  { mode: 'mesh-boolean', label: 'Mesh Boolean', icon: Combine, testId: 'gizmo-btn-mesh-boolean' },
-  { mode: 'layer-height', label: 'Variable layer height', icon: Layers, testId: 'gizmo-btn-layer-height' },
-  { mode: 'cut', label: 'Cut', icon: Scissors, testId: 'gizmo-btn-cut' },
-  { mode: 'measure', label: 'Measure', icon: Ruler, testId: 'gizmo-btn-measure' },
-];
+const GIZMO_BUTTONS = {
+  move: { label: 'Move', icon: Move },
+  rotate: { label: 'Rotate', icon: Rotate3d },
+  scale: { label: 'Scale', icon: Scaling },
+  'mesh-boolean': { label: 'Mesh Boolean', icon: Combine },
+  'layer-height': { label: 'Variable layer height', icon: Layers },
+  cut: { label: 'Cut', icon: Scissors },
+  measure: { label: 'Measure', icon: Ruler },
+} satisfies Record<GizmoMode, { label: string; icon: typeof Move }>;
 
 export function GizmoToolbar({
   sceneInteraction,
@@ -115,7 +110,8 @@ export function GizmoToolbar({
       </TooltipFor>
       <Separator className="my-0.5 w-6 shrink-0" />
       <ArrangementButton sceneInteraction={sceneInteraction} open={arrangementOpen} onOpenChange={onArrangementOpenChange} />
-      {GIZMO_BUTTONS.map(({ mode, label, icon: Icon, testId }) => {
+      {GIZMO_MODES.map(mode => {
+        const { label, icon: Icon } = GIZMO_BUTTONS[mode];
         const towerMode = towerSelected && mode === 'move';
         const armed = sceneInteraction.gizmo === mode;
         const disabled = layerBusy || (towerSelected ? !towerMode : sceneInteraction.selection.empty) || (paintActive && paintState?.phase !== 'idle') ||
@@ -132,7 +128,7 @@ export function GizmoToolbar({
               aria-label={label}
               aria-pressed={armed}
               disabled={disabled}
-              data-testid={testId}
+              data-testid={`gizmo-btn-${mode}`}
               onClick={() => {
                 onArrangementOpenChange(false);
                 if (painting?.active) void painting.close().then((closed) => { if (closed) sceneInteraction.toggleGizmo(mode); });

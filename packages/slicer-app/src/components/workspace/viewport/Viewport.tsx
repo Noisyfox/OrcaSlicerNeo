@@ -505,7 +505,7 @@ export function Viewport({ activeTab, glVolumes, toolpath, projectionStatus = 'n
         // Shift+drag is box selection: claim the press before OrbitControls
         // or DragControls can start their own gesture. A gizmo grab keeps
         // strict priority, and overlay DOM is never hijacked.
-        if (sceneInteractionRef.current?.gizmo !== 'cut' && sceneInteractionRef.current?.gizmo !== 'mesh-boolean' && sceneInteractionRef.current?.gizmo !== 'measure' && canStartBoxSelect(native, grabbedGizmo)) {
+        if (!sceneInteractionRef.current?.blocksSelectionDrag && canStartBoxSelect(native, grabbedGizmo)) {
           startBoxSelectGesture(native);
           native.stopImmediatePropagation();
           native.preventDefault();
@@ -545,8 +545,7 @@ export function Viewport({ activeTab, glVolumes, toolpath, projectionStatus = 'n
             onPointerMissed={(event) => {
               if (event.button !== 0) return;
               if (useArrangementStore.getState().active) return;
-              if (sceneInteractionRef.current?.gizmo === 'cut' || sceneInteractionRef.current?.gizmo === 'mesh-boolean' || sceneInteractionRef.current?.gizmo === 'layer-height') return;
-              if (sceneInteractionRef.current?.gizmo === 'measure') return;
+              if (sceneInteractionRef.current?.blocksEmptyClickSelection) return;
               if (!previewTab && !paintingActive) {
                 const rect = viewportRef.current.getBoundingClientRect();
                 const plateId = pickBuildPlateId(sceneStateRef.current, {

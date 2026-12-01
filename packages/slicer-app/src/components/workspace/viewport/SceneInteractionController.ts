@@ -31,7 +31,31 @@ import {
   type BoxRect,
 } from './boxSelectionMath';
 
-export type OpenGizmo = 'move' | 'rotate' | 'scale' | 'mesh-boolean' | 'cut' | 'measure' | 'layer-height' | null;
+interface GizmoPolicy {
+  restoreFromHistory: boolean;
+  blocksDirectSelection?: boolean;
+  blocksSelectionDrag?: boolean;
+  blocksEmptyClickSelection?: boolean;
+}
+
+// Keys define the controller-managed gizmos in toolbar order. Each policy
+// governs the shared gestures; tool-specific actions stay with their sessions.
+const GIZMO_POLICIES = {
+  move: { restoreFromHistory: true },
+  rotate: { restoreFromHistory: true },
+  scale: { restoreFromHistory: true },
+  'mesh-boolean': { restoreFromHistory: false, blocksSelectionDrag: true, blocksEmptyClickSelection: true },
+  'layer-height': { restoreFromHistory: true, blocksEmptyClickSelection: true },
+  cut: { restoreFromHistory: false, blocksDirectSelection: true },
+  measure: { restoreFromHistory: true, blocksDirectSelection: true },
+} satisfies Record<string, GizmoPolicy>;
+
+export type GizmoMode = keyof typeof GIZMO_POLICIES;
+export const GIZMO_MODES: readonly GizmoMode[] = Object.keys(GIZMO_POLICIES) as GizmoMode[];
+
+function isGizmoMode(type: string): type is GizmoMode {
+  return Object.hasOwn(GIZMO_POLICIES, type);
+}
 /** Scale gizmo handle space; multi-selection always scales in world space. */
 export type ScaleSpace = 'world' | 'local';
 export type PointerOwner = 'none' | 'gizmo' | 'body' | 'box' | 'external';
@@ -106,7 +130,7 @@ export class SceneInteractionController {
   private notificationDepth = 0;
   private notificationPending = false;
   private selectionModeState: SelectionMode = 'instance';
-  private openGizmo: OpenGizmo = null;
+  private openGizmo: GizmoMode | null = null;
   private scaleSpaceState: ScaleSpace = 'world';
   private pointerOwner: PointerOwner = 'none';
   private pivot: THREE.Object3D | null = null;
@@ -169,7 +193,7 @@ export class SceneInteractionController {
   /** Publish authoritative transforms without changing selection or opening a gizmo. */
   notifyTransformsChanged(): void { this.emit(); }
 
-  get gizmo(): OpenGizmo { return this.openGizmo; }
+  get gizmo(): GizmoMode | null { return this.openGizmo; }
   get layerHeightObjectId(): number | null {
     if (this.hasWipeTowerSelection) return null;
     const ids = new Set(this.selectedVolumes().map(volume => volume.buffer.objectId));
@@ -199,7 +223,7 @@ export class SceneInteractionController {
    * Selection never auto-opens a gizmo; an emptied selection auto-closes the
    * armed one.
    */
-  toggleGizmo(mode: Exclude<OpenGizmo, null>): boolean {
+  toggleGizmo(mode: GizmoMode): boolean {
     if (this.openGizmo === 'layer-height' && useLayerHeight.getState().busy) return false;
     if (this.meshBoolean.publishing) return false;
     if (this.selection.empty) return false;
@@ -268,11 +292,22 @@ export class SceneInteractionController {
   }
   get pointerStartsOnGizmo(): boolean { return this.pointerOrigin === 'gizmo'; }
   get activeDrag(): DragSnapshot | null { return this.drag; }
+  private get gizmoPolicy(): GizmoPolicy | undefined {
+    return this.openGizmo === null ? undefined : GIZMO_POLICIES[this.openGizmo];
+  }
+  get blocksSelectionDrag(): boolean {
+    const policy = this.gizmoPolicy;
+    return !!(policy?.blocksDirectSelection || policy?.blocksSelectionDrag);
+  }
+  get blocksEmptyClickSelection(): boolean {
+    const policy = this.gizmoPolicy;
+    return !!(policy?.blocksDirectSelection || policy?.blocksEmptyClickSelection);
+  }
   get bodyDragEnabled(): boolean {
     // The initiating DragControls must stay enabled for the rest of its own
     // gesture. A gizmo remains exclusive; other body wrappers are still
     // blocked synchronously by tryBeginBodyDrag/update ownership checks.
-    return this.openGizmo !== 'cut' && this.openGizmo !== 'mesh-boolean' && this.openGizmo !== 'measure'
+    return !this.blocksSelectionDrag
       && (this.pointerOrigin === 'non-gizmo' || !this.gizmoGrabberHovered)
       && (this.pointerOwner === 'none' || this.pointerOwner === 'body')
       // An unselected body must be able to start the same press that selects
@@ -463,7 +498,7 @@ export class SceneInteractionController {
   }
 
   selectFromHit(hit: GLVolume, additive: boolean, part = false): boolean {
-    if (this.openGizmo === 'measure' || this.openGizmo === 'cut') return false;
+    if (this.gizmoPolicy?.blocksDirectSelection) return false;
     if (this.meshBoolean.publishing || !this.instanceHider.isVisible(hit)) return false;
     if (this.openGizmo === 'mesh-boolean' && this.meshBoolean.assign(hit)) return true;
     if (!hit.selectable) return false;
@@ -526,7 +561,7 @@ export class SceneInteractionController {
    * a model mesh.
    */
   prepareBodyDragFromPointerDown(hit: GLVolume, additive: boolean, part = false): boolean {
-    if (this.openGizmo === 'measure' || this.openGizmo === 'cut') return false;
+    if (this.gizmoPolicy?.blocksDirectSelection) return false;
     if (!this.instanceHider.isVisible(hit)) return false;
     if (this.openGizmo === 'mesh-boolean' && this.meshBoolean.assign(hit)) return true;
     if (this.pointerOrigin === 'gizmo' || this.pointerOwner !== 'none') return false;
@@ -579,7 +614,7 @@ export class SceneInteractionController {
    * (body/gizmo/box gesture) is never preempted.
    */
   beginBoxSelect(start: BoxPoint, additive: boolean): boolean {
-    if (this.openGizmo === 'measure' || this.openGizmo === 'cut') return false;
+    if (this.gizmoPolicy?.blocksDirectSelection) return false;
     if (this.pointerOrigin === 'gizmo' || this.pointerOwner !== 'none') return false;
     this.pointerOwner = 'box';
     this.boxSelect = { start, current: { ...start }, additive };
@@ -711,7 +746,7 @@ export class SceneInteractionController {
    * returns true.
    */
   tryBeginBodyDrag(hit?: GLVolume): boolean {
-    if (this.openGizmo === 'measure' || this.openGizmo === 'cut') return false;
+    if (this.gizmoPolicy?.blocksDirectSelection) return false;
     if (hit && !this.instanceHider.isVisible(hit)) return false;
     if (this.pointerOrigin === 'gizmo' || this.pointerOwner !== 'none' || this.selection.empty) return false;
     // DragControls are always armed so the synchronous first move is not lost
@@ -727,7 +762,7 @@ export class SceneInteractionController {
 
   /** Called synchronously by TransformControls on a confirmed grabber press. */
   beginGizmoDrag(): boolean {
-    if (this.openGizmo === 'measure' || this.openGizmo === 'cut') return false;
+    if (this.gizmoPolicy?.blocksDirectSelection) return false;
     if (this.pointerOrigin !== 'gizmo' || this.pointerOwner !== 'none' || this.selection.empty || this.openGizmo === null) return false;
     if (this.hasWipeTowerSelection && this.openGizmo !== 'move') return false;
     if (this.activeCommitBusy) return false;
@@ -867,8 +902,8 @@ export class SceneInteractionController {
     // pick individual Parts. Alt remains the explicit per-click Part override.
     this.selectionModeState = context.selection.mode === 'part' ? 'instance' : context.selection.mode;
     this.selection.replaceIds([...selected]);
-    this.openGizmo = context.gizmo?.type === 'move' || context.gizmo?.type === 'rotate' || context.gizmo?.type === 'scale' || context.gizmo?.type === 'measure' || context.gizmo?.type === 'layer-height'
-      ? context.gizmo.type : null;
+    const type = context.gizmo?.type;
+    this.openGizmo = type && isGizmoMode(type) && GIZMO_POLICIES[type].restoreFromHistory ? type : null;
     this.syncGizmoToSelection();
     this.emit();
   }
